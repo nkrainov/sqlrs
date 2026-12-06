@@ -66,7 +66,7 @@ CREATE TABLE liquibase_store_format (
 CREATE TABLE managed_base_lineages (
  domain_ref TEXT NOT NULL CHECK(length(domain_ref) BETWEEN 1 AND 128),
  lineage_ref TEXT NOT NULL CHECK(length(lineage_ref) BETWEEN 1 AND 128),
- engine_kind TEXT NOT NULL CHECK(engine_kind = 'postgres'),
+ engine_kind TEXT NOT NULL CHECK(engine_kind IN ('postgres','mongo')),
  image_digest TEXT NOT NULL CHECK(length(image_digest) = 71),
  init_spec_digest TEXT NOT NULL CHECK(length(init_spec_digest) = 64),
  policy_version TEXT NOT NULL CHECK(length(policy_version) > 0),

@@ -19,9 +19,9 @@ func TestMainPathInstallationArtifact(t *testing.T) {
 	// Locks were obtained at extraction, not calculated by the verifier.
 	// Regenerating both schema and oracle must not silently approve history.
 	for path, want := range map[string]string{
-		filepath.Join("assets", "liquibase-main-schema.sql"):        "634faaaba5394848400dbb53402c1e03890382e41bea6194316e92dcc39bbd87",
-		filepath.Join("assets", "liquibase-main-catalog.json"):      "ce811d16e908458aa14fb72dc16cb3a9291a4978966c5ce0944d9d912736a988",
-		filepath.Join(fixtureRoot, "issue89-target-catalog.json"):   "31ed5393c849e6bd17a3120300b72e29ba180a1880de312935a8e7957c48d8db",
+		filepath.Join("assets", "liquibase-main-schema.sql"):        "1fa313b562b04362cb284d48f0076eb2365bdd554b10cfb1ec93f6339f4ab0d1",
+		filepath.Join("assets", "liquibase-main-catalog.json"):      "eec006ea875702607e4af53f8548c02d18c1a3f38e5fbb100fdf1bd35bcd96b3",
+		filepath.Join(fixtureRoot, "issue89-target-catalog.json"):   "b8e82fe305341b6fc9121eadcf76c2a850850534cd300fec99a4dea5dfda43d8",
 		filepath.Join(fixtureRoot, "issue89-released.sql"):          "3959fbec836ba13386a3a2fb3024f111c55a52a56b369d0537ff02795037674e",
 		filepath.Join(fixtureRoot, "issue89-released-catalog.json"): "2e2821f68340c57bb0cfaa0063a60edd4d9d78cd1c42e765c2950976809d53f5",
 	} {

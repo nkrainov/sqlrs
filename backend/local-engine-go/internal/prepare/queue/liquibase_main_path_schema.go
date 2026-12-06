@@ -110,6 +110,19 @@ func mainPathMatches(actual map[string]mainPathActual, artifact mainPathArtifact
 	return true
 }
 
+// matchesTargetExceptLineages recognizes a store of the previous engine
+// generation
+func matchesTargetExceptLineages(actual map[string]mainPathActual, artifact mainPathArtifact) bool {
+	objects := make([]mainPathObject, 0, len(artifact.Objects))
+	for _, o := range artifact.Objects {
+		if o.Name == "managed_base_lineages" {
+			o.SHA256 = o.ReleasedSHA256
+		}
+		objects = append(objects, o)
+	}
+	return mainPathMatches(actual, mainPathArtifact{Objects: objects, Markers: artifact.Markers}, false)
+}
+
 // ClassifyLiquibaseMainPathSchema is read-only and must precede all startup
 // DDL/inventory. It accepts only an unmarked initial store, the exact released
 // managed baseline, or the exact current target. No partial repair is allowed.
@@ -137,6 +150,9 @@ func ClassifyLiquibaseMainPathSchema(ctx context.Context, tx *sql.Tx) (string, e
 	}
 	if mainPathMatches(actual, artifact, false) {
 		return "current", nil
+	}
+	if matchesTargetExceptLineages(actual, artifact) {
+		return "lineage-upgrade", nil
 	}
 	if !mainPathMatches(actual, artifact, true) {
 		return "", ErrLiquibaseMainPathSchema
@@ -185,10 +201,15 @@ func InstallLiquibaseMainPathSchema(ctx context.Context, tx *sql.Tx) error {
 	}
 	if _, hasJobs := actual["prepare_jobs"]; hasJobs {
 		mode, err := ClassifyLiquibaseMainPathSchema(ctx, tx)
-		if err != nil || mode != "released" {
+		if err != nil || (mode != "released" && mode != "lineage-upgrade") {
 			return errors.Join(ErrLiquibaseMainPathSchema, err)
 		}
-		if err := bridgeMainPathJobs(ctx, tx, actual, artifact); err != nil {
+		if mode == "released" {
+			if err := bridgeMainPathJobs(ctx, tx, actual, artifact); err != nil {
+				return err
+			}
+		}
+		if err := migrateManagedBaseLineages(ctx, tx, actual, artifact); err != nil {
 			return err
 		}
 	} else {
@@ -200,7 +221,10 @@ func InstallLiquibaseMainPathSchema(ctx context.Context, tx *sql.Tx) error {
 				continue
 			}
 			got, found := actual[o.Name]
-			if !found || got.digest != o.ReleasedSHA256 {
+			if !found {
+				return ErrLiquibaseMainPathSchema
+			}
+			if got.digest != o.ReleasedSHA256 && !(o.Name == "managed_base_lineages" && got.digest == o.SHA256) {
 				return ErrLiquibaseMainPathSchema
 			}
 		}
@@ -226,11 +250,84 @@ func InstallLiquibaseMainPathSchema(ctx context.Context, tx *sql.Tx) error {
 		}
 	}
 	for _, marker := range artifact.Markers {
+		var existing int
+		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM "+quoteMainPathName(marker.Table)).Scan(&existing); err != nil {
+			return err
+		}
+		if existing != 0 {
+			continue
+		}
 		if _, err := tx.ExecContext(ctx, marker.SQL); err != nil {
 			return err
 		}
 	}
 	return VerifyLiquibaseMainPathSchema(ctx, tx)
+}
+
+// migrateManagedBaseLineages upgrades the released single-engine lineage
+// table to the multi-engine target inside the caller's transaction. Every trigger is dropped for the
+// swap and restored from the target definitions, mirroring bridgeMainPathJobs:
+// triggers referencing the table cannot survive a rename. A table that is
+// neither the exact released shape nor the target shape is refused: the caller
+// classifies the store before calling, so an unknown shape must stop it.
+func migrateManagedBaseLineages(ctx context.Context, tx *sql.Tx, actual map[string]mainPathActual, artifact mainPathArtifact) error {
+	target := map[string]mainPathObject{}
+	for _, o := range artifact.Objects {
+		target[o.Name] = o
+	}
+	lineages := target["managed_base_lineages"]
+	current, found := actual["managed_base_lineages"]
+	if !found || current.digest == lineages.SHA256 {
+		return nil
+	}
+	if current.digest != lineages.ReleasedSHA256 {
+		return ErrLiquibaseMainPathSchema
+	}
+	names := make([]string, 0, len(actual))
+	for name := range actual {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		if actual[name].kind == "trigger" {
+			if _, err := tx.ExecContext(ctx, "DROP TRIGGER "+quoteMainPathName(name)); err != nil {
+				return err
+			}
+		}
+	}
+	create := mainPathStatement(lineages)
+	temporary := strings.Replace(create, "CREATE TABLE managed_base_lineages (", "CREATE TABLE managed_base_lineages__mig (", 1)
+	if _, err := tx.ExecContext(ctx, temporary); err != nil {
+		return err
+	}
+	columns := "domain_ref,lineage_ref,engine_kind,image_digest,init_spec_digest,policy_version,username,identity_digest,created_at"
+	if _, err := tx.ExecContext(ctx, "INSERT INTO managed_base_lineages__mig ("+columns+") SELECT "+columns+" FROM managed_base_lineages"); err != nil {
+		return err
+	}
+	// The target table is created under its own name from the approved
+	// definition: a RENAME would rewrite the stored DDL (quoted name) and
+	// break the frozen catalog digest.
+	if _, err := tx.ExecContext(ctx, "DROP TABLE managed_base_lineages"); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, create); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT INTO managed_base_lineages ("+columns+") SELECT "+columns+" FROM managed_base_lineages__mig"); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "DROP TABLE managed_base_lineages__mig"); err != nil {
+		return err
+	}
+	for _, name := range names {
+		if actual[name].kind != "trigger" {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, mainPathStatement(target[name])); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func quoteMainPathName(name string) string {

@@ -322,7 +322,7 @@ func TestMainPathInstallationBaseline(t *testing.T) {
 		t.Fatalf("invented job data: %d %d %v", newPurpose, explained, err)
 	}
 	for name, obj := range before.Catalog {
-		if name == "prepare_jobs" || name == "managed_job_insert" || name == "managed_job_immutable" {
+		if name == "prepare_jobs" || name == "managed_job_insert" || name == "managed_job_immutable" || name == "managed_base_lineages" {
 			continue
 		}
 		if niCatalog(t, db)[name] != obj {

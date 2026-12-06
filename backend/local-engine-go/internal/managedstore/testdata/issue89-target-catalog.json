@@ -172,7 +172,7 @@
   "managed_base_lineages": {
     "type": "table",
     "table": "managed_base_lineages",
-    "sha256": "54a4cafb0e22ed310d31296ecd8c4def9363420785ba4d0030668165e1028ea7"
+    "sha256": "e0a50ed9c0ddd218fcb0685f14bc4b87484e7582e7c9eeba0158c433831bc829"
   },
   "managed_base_targets": {
     "type": "table",

@@ -93,7 +93,7 @@ func initializeMainPath(ctx context.Context, db *sql.DB, inventory func(context.
 	if err != nil {
 		return format, err
 	}
-	if mode == "released" {
+	if mode == "released" || mode == "lineage-upgrade" {
 		if err := tx.Rollback(); err != nil {
 			return format, startupMainPathError(ctx, err)
 		}
@@ -111,7 +111,7 @@ func initializeMainPath(ctx context.Context, db *sql.DB, inventory func(context.
 		// Repeat the exact baseline/unfinished-work proof after beginning the
 		// conversion transaction. A read failure never means absence.
 		again, err := queue.ClassifyLiquibaseMainPathSchema(ctx, tx)
-		if err != nil || again != "released" {
+		if err != nil || again != mode {
 			return format, startupMainPathError(ctx, err)
 		}
 	}
@@ -119,7 +119,7 @@ func initializeMainPath(ctx context.Context, db *sql.DB, inventory func(context.
 		if err := install(ctx, tx); err != nil {
 			return format, startupMainPathError(ctx, err)
 		}
-	} else if mode == "released" {
+	} else if mode == "released" || mode == "lineage-upgrade" {
 		if err := queue.InstallLiquibaseMainPathSchema(ctx, tx); err != nil {
 			return format, startupMainPathError(ctx, err)
 		}
