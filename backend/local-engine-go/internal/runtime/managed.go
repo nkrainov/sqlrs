@@ -13,7 +13,7 @@ import (
 	"github.com/sqlrs/engine-local/internal/managedidentity"
 )
 
-var ErrManagedRuntime = errors.New("managed PostgreSQL runtime operation failed")
+var ErrManagedRuntime = errors.New("managed database runtime operation failed")
 
 // ManagedInitRequest binds empty-target initialization to a persisted lineage
 // and protected bootstrap reference. No password is part of the runtime DTO.
@@ -109,6 +109,10 @@ func pathsOverlap(a, b string) bool {
 }
 
 func (r *DockerRuntime) InitManagedBase(ctx context.Context, req ManagedInitRequest) error {
+	//TODO: extract postgres logic to postgres.go as in mongo.go
+	if req.Identity.EngineKind == managedidentity.EngineMongo {
+		return r.InitManagedMongoBase(ctx, req)
+	}
 	if req.Identity.Validate() != nil || req.Bootstrap.Validate() != nil || req.Bootstrap.OwnerRef != req.Identity.LineageRef || req.Bootstrap.IdentityDigest != req.Identity.IdentityDigest || req.Bootstrap.Purpose != "bootstrap" || req.ImageID == "" || r.managedSecrets == nil || r.managedPaths(req.DataDir, nil) != nil {
 		return ErrManagedRuntime
 	}
@@ -163,6 +167,10 @@ func managedHBA(username string) string {
 }
 
 func (r *DockerRuntime) StartManaged(ctx context.Context, req ManagedStartRequest) (Instance, error) {
+	//TODO: extract postgres logic to postgres.go as in mongo.go
+	if req.Identity.EngineKind == managedidentity.EngineMongo {
+		return r.StartManagedMongo(ctx, req)
+	}
 	binding := managedidentity.RuntimeBinding{RuntimeRef: "pending", PhysicalIdentity: req.PhysicalIdentity, IdentityBinding: req.Identity}
 	if binding.Validate() != nil || req.ImageID == "" || req.AllowInitdb || r.managedPaths(req.DataDir, req.Mounts) != nil {
 		return Instance{}, ErrManagedRuntime
@@ -222,7 +230,7 @@ func (r *DockerRuntime) StartManaged(ctx context.Context, req ManagedStartReques
 	binding.RuntimeRef = id
 	r.managedContainers.Store(id, binding)
 	success = true
-	return Instance{ID: id, Host: managedEndpointHost(), Port: port, Binding: binding}, nil
+	return Instance{ID: id, Host: managedEndpointHost(), Port: port, ImageID: req.ImageID, Binding: binding}, nil
 }
 
 // managedPublishHost exposes a remote Linux Docker daemon's port on all of its
@@ -268,6 +276,10 @@ func (r *DockerRuntime) InspectManaged(ctx context.Context, b managedidentity.Ru
 	if err != nil || strings.TrimSpace(out) != b.RuntimeRef+" "+b.IdentityDigest+" "+b.PhysicalIdentity+" true" {
 		return Instance{}, ErrManagedRuntime
 	}
+	//TODO: extract postgres logic to postgres.go as in mongo.go
+	if b.EngineKind == managedidentity.EngineMongo {
+		return r.InspectManagedMongo(ctx, b)
+	}
 	out, err = r.privateRun(ctx, []string{"port", b.RuntimeRef, "5432/tcp"}, nil)
 	if err != nil {
 		return Instance{}, err
@@ -277,7 +289,7 @@ func (r *DockerRuntime) InspectManaged(ctx context.Context, b managedidentity.Ru
 		return Instance{}, ErrManagedRuntime
 	}
 	r.managedContainers.Store(b.RuntimeRef, b)
-	return Instance{ID: b.RuntimeRef, Host: managedEndpointHost(), Port: port, Binding: b}, nil
+	return Instance{ID: b.RuntimeRef, Host: managedEndpointHost(), Port: port, ImageID: "postgres", Binding: b}, nil
 }
 
 var managedVerifierPattern = regexp.MustCompile(`SCRAM-SHA-256\$[0-9]+:[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+:[A-Za-z0-9+/=]+`)
@@ -320,6 +332,10 @@ func (r *DockerRuntime) execManaged(ctx context.Context, id string, req ExecRequ
 	secret, err := r.managedSecrets.Resolve(*req.Secret)
 	if err != nil {
 		return "", ErrManagedRuntime
+	}
+	//TODO: extract postgres logic to postgres.go as in mongo.go
+	if value, ok := r.containerEngines.Load(id); ok && value == Engine(EngineMongo) {
+		return r.managedMongoExec(ctx, id, req)
 	}
 	args := []string{"exec", "-i"}
 	if req.User != "" {

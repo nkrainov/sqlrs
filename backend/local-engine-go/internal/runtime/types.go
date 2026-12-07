@@ -14,6 +14,9 @@ type Instance struct {
 	ID      string
 	Host    string
 	Port    int
+	// ImageID is the image reference the instance runs. It identifies the
+	// database engine for engine-owned operations such as snapshots.
+	ImageID string
 }
 
 type StartRequest struct {

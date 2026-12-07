@@ -129,6 +129,7 @@ func (execRunner) RunStreaming(ctx context.Context, name string, args []string, 
 
 type DockerRuntime struct {
 	managedContainers sync.Map
+	containerEngines  sync.Map
 	managedSecrets    *instanceaccess.Secrets
 	protectedRoot     string
 	binary            string
@@ -162,6 +163,10 @@ func (r *DockerRuntime) InitBase(ctx context.Context, imageID string, dataDir st
 	}
 	if strings.TrimSpace(dataDir) == "" {
 		return fmt.Errorf("data dir is required")
+	}
+	//TODO: extract postgres logic to postgres.go as in mongo.go
+	if EngineFromImageID(imageID) == EngineMongo {
+		return r.initMongoBase(ctx, imageID, dataDir)
 	}
 	if err := r.ensureDataDirOwner(ctx, imageID, dataDir); err != nil {
 		return err
@@ -439,6 +444,10 @@ func (r *DockerRuntime) Start(ctx context.Context, req StartRequest) (Instance, 
 	if strings.TrimSpace(req.DataDir) == "" {
 		return Instance{}, fmt.Errorf("data dir is required")
 	}
+	//TODO: extract postgres logic to postgres.go as in mongo.go
+	if EngineFromImageID(req.ImageID) == EngineMongo {
+		return r.startMongo(ctx, req)
+	}
 	if err := r.ensureDataDirOwner(ctx, req.ImageID, req.DataDir); err != nil {
 		return Instance{}, err
 	}
@@ -523,9 +532,10 @@ func (r *DockerRuntime) Start(ctx context.Context, req StartRequest) (Instance, 
 		return Instance{}, err
 	}
 	return Instance{
-		ID:   containerID,
-		Host: "127.0.0.1",
-		Port: port,
+		ID:      containerID,
+		Host:    "127.0.0.1",
+		Port:    port,
+		ImageID: req.ImageID,
 	}, nil
 }
 
@@ -578,10 +588,18 @@ func (r *DockerRuntime) Stop(ctx context.Context, id string) error {
 	if id == "" {
 		return nil
 	}
+	defer r.containerEngines.Delete(id)
 	if _, managed := r.managedContainers.Load(id); managed {
-		_, err := r.privateRun(ctx, []string{"exec", id, "sh", "-c", `set -e; gosu postgres pg_ctl -D "$PGDATA" -m fast -w stop >/dev/null 2>&1 || [ ! -f "$PGDATA/postmaster.pid" ]; chmod -R a+rwX "$PGDATA"`}, nil)
-		if err != nil {
-			return err
+		//TODO: extract postgres logic to postgres.go as in mongo.go
+		if value, ok := r.containerEngines.Load(id); ok && value == Engine(EngineMongo) {
+			if err := r.stopManagedMongo(ctx, id); err != nil {
+				return err
+			}
+		} else {
+			_, err := r.privateRun(ctx, []string{"exec", id, "sh", "-c", `set -e; gosu postgres pg_ctl -D "$PGDATA" -m fast -w stop >/dev/null 2>&1 || [ ! -f "$PGDATA/postmaster.pid" ]; chmod -R a+rwX "$PGDATA"`}, nil)
+			if err != nil {
+				return err
+			}
 		}
 	}
 	// Instances are ephemeral; force-remove is faster than graceful stop and
@@ -623,6 +641,12 @@ func (r *DockerRuntime) Exec(ctx context.Context, id string, req ExecRequest) (s
 }
 
 func (r *DockerRuntime) WaitForReady(ctx context.Context, id string, timeout time.Duration) error {
+	//TODO: extract postgres logic to postgres.go as in mongo.go
+	if value, ok := r.containerEngines.Load(id); ok {
+		if engine, isEngine := value.(Engine); isEngine && engine == EngineMongo {
+			return r.waitForMongoReady(ctx, id, timeout)
+		}
+	}
 	if timeout <= 0 {
 		timeout = 15 * time.Second
 	}
