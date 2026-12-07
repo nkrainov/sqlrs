@@ -5,11 +5,12 @@ import "strings"
 const (
 	KindPsql    = "psql"
 	KindPgbench = "pgbench"
+	KindMongosh = "mongosh"
 )
 
 func IsKnown(kind string) bool {
 	switch strings.ToLower(strings.TrimSpace(kind)) {
-	case KindPsql, KindPgbench:
+	case KindPsql, KindPgbench, KindMongosh:
 		return true
 	default:
 		return false
@@ -22,6 +23,8 @@ func DefaultCommand(kind string) string {
 		return "psql"
 	case KindPgbench:
 		return "pgbench"
+	case KindMongosh:
+		return "mongosh"
 	default:
 		return ""
 	}
@@ -33,9 +36,55 @@ func HasConnectionArgs(kind string, args []string) bool {
 		return hasPsqlConnectionArgs(args)
 	case KindPgbench:
 		return hasPgbenchConnectionArgs(args)
+	case KindMongosh:
+		return hasMongoshConnectionArgs(args)
 	default:
 		return false
 	}
+}
+
+func hasMongoshConnectionArgs(args []string) bool {
+	for i := 0; i < len(args); i++ {
+		arg := strings.TrimSpace(args[i])
+		if arg == "" {
+			continue
+		}
+		if arg == "--eval" || arg == "-e" {
+			i++
+			continue
+		}
+		if isMongoshConnFlag(arg) {
+			return true
+		}
+		if strings.HasPrefix(arg, "-") {
+			continue
+		}
+		if strings.Contains(arg, "://") {
+			return true
+		}
+	}
+	return false
+}
+
+func isMongoshConnFlag(arg string) bool {
+	switch arg {
+	case "--host", "--port", "-u", "-p", "--username", "--password",
+		"--authenticationDatabase", "--authenticationMechanism",
+		"--connectionString", "--config":
+		return true
+	}
+	for _, prefix := range []string{"--host=", "--port=", "--username=", "--password=", "--authenticationDatabase=", "--authenticationMechanism=", "--connectionString="} {
+		if strings.HasPrefix(arg, prefix) {
+			return true
+		}
+	}
+	if strings.HasPrefix(arg, "-u") && len(arg) > 2 {
+		return true
+	}
+	if strings.HasPrefix(arg, "-p") && len(arg) > 2 {
+		return true
+	}
+	return false
 }
 
 func hasPsqlConnectionArgs(args []string) bool {

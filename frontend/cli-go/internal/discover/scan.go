@@ -132,7 +132,7 @@ func readDiscoverSnippet(path string) (string, error) {
 
 func isSupportedDiscoverExtension(ext string) bool {
 	switch strings.ToLower(strings.TrimSpace(ext)) {
-	case ".sql", ".xml", ".yaml", ".yml", ".json", ".class", ".jar":
+	case ".sql", ".xml", ".yaml", ".yml", ".json", ".class", ".jar", ".js", ".mjs":
 		return true
 	default:
 		return false

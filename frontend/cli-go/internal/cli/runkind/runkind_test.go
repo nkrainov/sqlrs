@@ -98,3 +98,21 @@ func TestHasConnectionArgsUnknown(t *testing.T) {
 		t.Fatalf("expected false for unknown kind")
 	}
 }
+
+func TestMongoshKind(t *testing.T) {
+	if !IsKnown(" Mongosh ") {
+		t.Fatalf("expected mongosh to be known")
+	}
+	if DefaultCommand("mongosh") != "mongosh" {
+		t.Fatalf("expected mongosh default command")
+	}
+	if !HasConnectionArgs("mongosh", []string{"--port=27018"}) {
+		t.Fatalf("expected mongosh connection args")
+	}
+	if !HasConnectionArgs("mongosh", []string{"mongodb://127.0.0.1/db"}) {
+		t.Fatalf("expected mongosh connection string to conflict")
+	}
+	if HasConnectionArgs("mongosh", []string{"--quiet", "script.js", "--eval", "db.stats()"}) {
+		t.Fatalf("unexpected mongosh connection args")
+	}
+}

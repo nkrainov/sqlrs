@@ -69,7 +69,7 @@ func RunRun(ctx context.Context, opts RunOptions, stdout io.Writer, stderr io.Wr
 	}
 
 	var cmdPtr *string
-	if strings.TrimSpace(opts.Command) != "" {
+	if strings.TrimSpace(opts.Command) != "" && opts.Kind != runkind.KindMongosh {
 		value := opts.Command
 		cmdPtr = &value
 	}

@@ -13,6 +13,10 @@ func buildCreateCommand(ref string, class alias.Class, kind string, fileRef stri
 		return shellJoin([]string{"sqlrs", "alias", "create", ref, "prepare:psql", "--", "-f", fileRef})
 	case class == alias.ClassPrepare && kind == "lb":
 		return shellJoin(liquibaseDiscoverCreateCommand(ref, fileRef))
+	case class == alias.ClassPrepare && kind == "mongo":
+		return shellJoin([]string{"sqlrs", "alias", "create", ref, "prepare:mongo", "--", fileRef})
+	case class == alias.ClassRun && kind == "mongosh":
+		return shellJoin([]string{"sqlrs", "alias", "create", ref, "run:mongosh", "--", fileRef})
 	case class == alias.ClassRun && kind == "psql":
 		return shellJoin([]string{"sqlrs", "alias", "create", ref, "run:psql", "--", "-f", fileRef})
 	case class == alias.ClassRun && kind == "pgbench":

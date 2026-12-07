@@ -23,6 +23,7 @@ var runPlanFn = cli.RunPlan
 var submitPrepareFn = cli.SubmitPrepare
 var bindPreparePsqlInputsFn = bindPreparePsqlInputs
 var bindPrepareLiquibaseInputsFn = bindPrepareLiquibaseInputs
+var bindPrepareMongoshInputsFn = bindPrepareMongoshInputs
 
 type prepareArgs struct {
 	Image            string
@@ -234,6 +235,18 @@ func runPrepareLiquibase(stdout, stderr io.Writer, runOpts cli.PrepareOptions, c
 	return runPrepareLiquibaseWithPathMode(stdout, stderr, runOpts, cfg, workspaceRoot, cwd, args, true)
 }
 
+func runPrepareMongo(stdout, stderr io.Writer, runOpts cli.PrepareOptions, cfg config.LoadedConfig, workspaceRoot string, cwd string, args []string) error {
+	result, handled, err := prepareResultMongo(stdoutAndErr{stdout: stdout, stderr: stderr}, runOpts, cfg, workspaceRoot, cwd, args)
+	if err != nil {
+		return err
+	}
+	if handled {
+		return nil
+	}
+	fmt.Fprintf(stdout, "DSN=%s\n", result.DSN)
+	return nil
+}
+
 func runPrepareLiquibaseWithPathMode(stdout, stderr io.Writer, runOpts cli.PrepareOptions, cfg config.LoadedConfig, workspaceRoot string, cwd string, args []string, relativizePaths bool) error {
 	result, handled, err := prepareResultLiquibaseWithPathMode(stdoutAndErr{stdout: stdout, stderr: stderr}, runOpts, cfg, workspaceRoot, cwd, args, relativizePaths)
 	if err != nil {
@@ -285,6 +298,31 @@ func prepareResultParsed(w stdoutAndErr, runOpts cli.PrepareOptions, cfg config.
 
 func prepareResultLiquibase(w stdoutAndErr, runOpts cli.PrepareOptions, cfg config.LoadedConfig, workspaceRoot string, cwd string, args []string) (client.PrepareJobResult, bool, error) {
 	return prepareResultLiquibaseWithPathMode(w, runOpts, cfg, workspaceRoot, cwd, args, true)
+}
+
+func prepareResultMongo(w stdoutAndErr, runOpts cli.PrepareOptions, cfg config.LoadedConfig, workspaceRoot string, cwd string, args []string) (client.PrepareJobResult, bool, error) {
+	parsed, showHelp, err := parsePrepareArgs(args)
+	if err != nil {
+		return client.PrepareJobResult{}, false, err
+	}
+	if showHelp {
+		cli.PrintPrepareUsage(w.stdout)
+		return client.PrepareJobResult{}, true, nil
+	}
+	return prepareResultMongoParsed(w, runOpts, cfg, workspaceRoot, cwd, parsed, nil)
+}
+
+func prepareResultMongoParsed(w stdoutAndErr, runOpts cli.PrepareOptions, cfg config.LoadedConfig, workspaceRoot string, cwd string, parsed prepareArgs, ref *refctx.Context) (result client.PrepareJobResult, handled bool, err error) {
+	return prepareResultStageRequest(w, runOpts, cfg, stageRunRequest{
+		mode:          stageModePrepare,
+		class:         "raw",
+		kind:          "mongo",
+		parsed:        parsed,
+		workspaceRoot: workspaceRoot,
+		cwd:           cwd,
+		invocationCwd: cwd,
+		ref:           ref,
+	})
 }
 
 // Alias-backed liquibase stages already rebase file-bearing args to the alias

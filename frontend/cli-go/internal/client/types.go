@@ -93,6 +93,7 @@ type PrepareJobRequest struct {
 	PrepareKind      string          `json:"prepare_kind"`
 	ImageID          string          `json:"image_id"`
 	PsqlArgs         []string        `json:"psql_args"`
+	MongoshArgs      []string        `json:"mongosh_args,omitempty"`
 	LiquibaseArgs    []string        `json:"liquibase_args,omitempty"`
 	LiquibaseVersion string          `json:"liquibase_version,omitempty"`
 	WorkDir          string          `json:"work_dir,omitempty"`

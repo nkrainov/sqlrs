@@ -19,6 +19,8 @@ func rebasePrepareAliasArgs(kind string, args []string, aliasPath string) []stri
 		return rebaseScriptFileArgs(args, baseDir)
 	case "lb":
 		return rebaseLiquibasePathArgs(args, baseDir)
+	case "mongo":
+		return rebaseMongoshFileArgs(args, baseDir)
 	default:
 		return append([]string{}, args...)
 	}
@@ -29,6 +31,8 @@ func rebaseRunAliasArgs(kind string, args []string, aliasPath string) []string {
 	switch strings.ToLower(strings.TrimSpace(kind)) {
 	case runkind.KindPsql, runkind.KindPgbench:
 		return rebaseScriptFileArgs(args, baseDir)
+	case runkind.KindMongosh:
+		return rebaseMongoshFileArgs(args, baseDir)
 	default:
 		return append([]string{}, args...)
 	}
@@ -139,4 +143,33 @@ func rebaseAliasFilePath(value string, baseDir string) string {
 	default:
 		return filepath.Clean(filepath.Join(baseDir, filepath.FromSlash(cleaned)))
 	}
+}
+
+func rebaseMongoshFileArgs(args []string, baseDir string) []string {
+	rebased := make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch {
+		case arg == "--eval" || arg == "-e":
+			rebased = append(rebased, arg)
+			if i+1 < len(args) {
+				rebased = append(rebased, args[i+1])
+				i++
+			}
+		case arg == "-f" || arg == "--file":
+			rebased = append(rebased, arg)
+			if i+1 >= len(args) {
+				continue
+			}
+			rebased = append(rebased, rebaseAliasFilePath(args[i+1], baseDir))
+			i++
+		case strings.HasPrefix(arg, "--file="):
+			rebased = append(rebased, "--file="+rebaseAliasFilePath(strings.TrimPrefix(arg, "--file="), baseDir))
+		case strings.HasPrefix(arg, "-"):
+			rebased = append(rebased, arg)
+		default:
+			rebased = append(rebased, rebaseAliasFilePath(arg, baseDir))
+		}
+	}
+	return rebased
 }

@@ -46,7 +46,7 @@ func loadPrepareAliasWithFS(path string, fs inputset.FileSystem) (Definition, er
 	switch def.Kind {
 	case "":
 		return Definition{}, userErrorf("prepare alias kind is required")
-	case "psql", "lb":
+	case "psql", "lb", "mongo":
 	default:
 		return Definition{}, userErrorf("unknown prepare alias kind: %s", def.Kind)
 	}

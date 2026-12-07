@@ -9,12 +9,14 @@ import (
 	"github.com/sqlrs/cli/internal/cli"
 	"github.com/sqlrs/cli/internal/inputset"
 	inputliquibase "github.com/sqlrs/cli/internal/inputset/liquibase"
+	inputmongo "github.com/sqlrs/cli/internal/inputset/mongo"
 	inputpsql "github.com/sqlrs/cli/internal/inputset/psql"
 	"github.com/sqlrs/cli/internal/refctx"
 )
 
 type prepareStageBinding struct {
 	PsqlArgs      []string
+	MongoshArgs   []string
 	Stdin         *string
 	LiquibaseArgs []string
 	WorkDir       string
@@ -89,6 +91,83 @@ func bindPreparePsqlInputs(runOpts cli.PrepareOptions, workspaceRoot string, cwd
 		Stdin:    stdinValue,
 		cleanup:  cleanupCurrent,
 	}, nil
+}
+
+func bindPrepareMongoshInputs(runOpts cli.PrepareOptions, workspaceRoot string, cwd string, parsed prepareArgs, existing *refctx.Context) (binding prepareStageBinding, err error) {
+	ctx, cleanup, err := resolvePrepareBindingContext(workspaceRoot, cwd, parsed, existing)
+	if err != nil {
+		return prepareStageBinding{}, err
+	}
+	cleanupCurrent := cleanup
+	defer func() {
+		if err != nil && cleanupCurrent != nil {
+			err = combineBindingCleanupError(err, cleanupCurrent())
+		}
+	}()
+
+	converter := buildPathConverter(runOpts)
+	boundaryRoot := workspaceRoot
+	baseDir := cwd
+	if ctx != nil {
+		boundaryRoot = ctx.WorkspaceRoot
+		baseDir = ctx.BaseDir
+	}
+	if ctx == nil || ctx.RefMode != "blob" {
+		args, err := inputmongo.NormalizeArgs(parsed.PsqlArgs, inputset.NewWorkspaceResolver(boundaryRoot, baseDir, converter))
+		if err != nil {
+			return prepareStageBinding{}, wrapInputsetError(err)
+		}
+		return prepareStageBinding{
+			MongoshArgs: args,
+			cleanup:     cleanupCurrent,
+		}, nil
+	}
+
+	resolver := inputset.NewWorkspaceResolver(ctx.WorkspaceRoot, ctx.BaseDir, nil)
+	resolved, err := inputmongo.NormalizeArgs(parsed.PsqlArgs, resolver)
+	if err != nil {
+		return prepareStageBinding{}, wrapInputsetError(err)
+	}
+	collected, err := inputmongo.Collect(resolved, resolver, ctx.FileSystem)
+	if err != nil {
+		return prepareStageBinding{}, wrapInputsetError(err)
+	}
+	stageRoot, err := materializeRefFiles(resolver.Root, entryAbsPaths(collected), nil, ctx.FileSystem)
+	if err != nil {
+		return prepareStageBinding{}, err
+	}
+	cleanupCurrent = joinCleanup(func() error { return os.RemoveAll(stageRoot) }, cleanup)
+	args := rewriteMongoshFileArgsToRoot(resolved, resolver.Root, stageRoot)
+	return prepareStageBinding{
+		MongoshArgs: args,
+		cleanup:     cleanupCurrent,
+	}, nil
+}
+
+func rewriteMongoshFileArgsToRoot(args []string, logicalRoot string, stageRoot string) []string {
+	rewritten := make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch {
+		case arg == "-f" || arg == "--file":
+			rewritten = append(rewritten, arg)
+			if i+1 >= len(args) {
+				continue
+			}
+			rewritten = append(rewritten, mapPathToStageRoot(logicalRoot, stageRoot, args[i+1]))
+			i++
+		case strings.HasPrefix(arg, "--file="):
+			value := strings.TrimPrefix(arg, "--file=")
+			rewritten = append(rewritten, "--file="+mapPathToStageRoot(logicalRoot, stageRoot, value))
+		default:
+			if !strings.HasPrefix(arg, "-") {
+				rewritten = append(rewritten, mapPathToStageRoot(logicalRoot, stageRoot, arg))
+				continue
+			}
+			rewritten = append(rewritten, arg)
+		}
+	}
+	return rewritten
 }
 
 func bindPrepareLiquibaseInputs(runOpts cli.PrepareOptions, workspaceRoot string, cwd string, parsed prepareArgs, existing *refctx.Context, relativizePaths bool) (binding prepareStageBinding, err error) {

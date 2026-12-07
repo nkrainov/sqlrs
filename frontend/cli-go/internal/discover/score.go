@@ -23,8 +23,10 @@ func proposeCandidate(file fileRecord) (candidateProposal, bool) {
 	candidates := []candidateProposal{
 		scorePrepareLiquibase(file),
 		scorePreparePsql(file),
+		scorePrepareMongo(file),
 		scoreRunPgbench(file),
 		scoreRunPsql(file),
+		scoreRunMongosh(file),
 	}
 	best := candidateProposal{}
 	found := false
@@ -53,6 +55,8 @@ func proposalPriority(proposal candidateProposal) int {
 		return 2
 	case proposal.Class == alias.ClassRun && proposal.Kind == "psql":
 		return 3
+	case proposal.Class == alias.ClassPrepare && proposal.Kind == "mongo":
+		return 5
 	default:
 		return 4
 	}
@@ -109,6 +113,44 @@ func scorePreparePsql(file fileRecord) candidateProposal {
 		result.Reason = appendReason(result.Reason, reason)
 	}
 	if points, reason := scoreContains(file.Content, []string{"\\i ", "\\include ", "\\ir ", "\\include_relative "}, 10, "psql include graph"); points > 0 {
+		result.Score += points
+		result.Reason = appendReason(result.Reason, reason)
+	}
+	if result.Score > 0 {
+		result.Ref = suggestedAliasRef(file)
+	}
+	return result
+}
+
+func scorePrepareMongo(file fileRecord) candidateProposal {
+	result := candidateProposal{fileRecord: file, Class: alias.ClassPrepare, Kind: "mongo"}
+	if file.Ext != ".js" && file.Ext != ".mjs" {
+		return result
+	}
+	if points, reason := scoreContains(file.LowerPath, []string{"seed", "setup", "init", "bootstrap", "fixture", "migration", "migrations", "prepare", "db"}, 40, "seed/setup path"); points > 0 {
+		result.Score += points
+		result.Reason = appendReason(result.Reason, reason)
+	}
+	if points, reason := scoreContains(file.Content, []string{"insertone", "insertmany", "createcollection", "bulkwrite", "createmany", "getsiblingdb"}, 30, "write statement"); points > 0 {
+		result.Score += points
+		result.Reason = appendReason(result.Reason, reason)
+	}
+	if result.Score > 0 {
+		result.Ref = suggestedAliasRef(file)
+	}
+	return result
+}
+
+func scoreRunMongosh(file fileRecord) candidateProposal {
+	result := candidateProposal{fileRecord: file, Class: alias.ClassRun, Kind: "mongosh"}
+	if file.Ext != ".js" && file.Ext != ".mjs" {
+		return result
+	}
+	if points, reason := scoreContains(file.LowerPath, []string{"query", "queries", "smoke", "test", "verify", "check", "report", "read", "run"}, 40, "query/test path"); points > 0 {
+		result.Score += points
+		result.Reason = appendReason(result.Reason, reason)
+	}
+	if points, reason := scoreContains(file.Content, []string{".find(", ".aggregate(", ".countdocuments(", ".estimateddocumentcount("}, 30, "query fragment"); points > 0 {
 		result.Score += points
 		result.Reason = appendReason(result.Reason, reason)
 	}

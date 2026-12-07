@@ -10,6 +10,7 @@ import (
 	"github.com/sqlrs/cli/internal/cli/runkind"
 	"github.com/sqlrs/cli/internal/inputset"
 	inputliquibase "github.com/sqlrs/cli/internal/inputset/liquibase"
+	inputmongo "github.com/sqlrs/cli/internal/inputset/mongo"
 	inputpgbench "github.com/sqlrs/cli/internal/inputset/pgbench"
 	inputpsql "github.com/sqlrs/cli/internal/inputset/psql"
 	"gopkg.in/yaml.v3"
@@ -188,7 +189,7 @@ func validateCreateKind(class Class, kind string) error {
 	switch class {
 	case ClassPrepare:
 		switch kind {
-		case "psql", "lb":
+		case "psql", "lb", "mongo":
 			return nil
 		default:
 			return fmt.Errorf("unknown prepare alias kind: %s", kind)
@@ -230,6 +231,11 @@ func rewriteCreateArgs(class Class, kind string, args []string, workspaceRoot st
 				return nil, fmt.Errorf("%s", issues[0].Message)
 			}
 			return relativizeLiquibaseCreateArgs(args, workspaceRoot, cwd, aliasDir)
+		case "mongo":
+			if issues := inputmongo.ValidateArgs(args, inputset.NewWorkspaceResolver(workspaceRoot, cwd, nil), inputset.OSFileSystem{}); len(issues) > 0 {
+				return nil, fmt.Errorf("%s", issues[0].Message)
+			}
+			return relativizeMongoCreateArgs(args, workspaceRoot, cwd, aliasDir)
 		default:
 			return nil, fmt.Errorf("unknown prepare alias kind: %s", kind)
 		}
@@ -245,6 +251,11 @@ func rewriteCreateArgs(class Class, kind string, args []string, workspaceRoot st
 				return nil, fmt.Errorf("%s", issues[0].Message)
 			}
 			return relativizePgbenchCreateArgs(args, workspaceRoot, cwd, aliasDir)
+		case runkind.KindMongosh:
+			if issues := inputmongo.ValidateArgs(args, inputset.NewWorkspaceResolver(workspaceRoot, cwd, nil), inputset.OSFileSystem{}); len(issues) > 0 {
+				return nil, fmt.Errorf("%s", issues[0].Message)
+			}
+			return relativizeMongoCreateArgs(args, workspaceRoot, cwd, aliasDir)
 		default:
 			return nil, fmt.Errorf("unknown run alias kind: %s", kind)
 		}
@@ -381,6 +392,47 @@ func relativizePsqlCreateArgs(args []string, workspaceRoot string, cwd string, a
 			rewritten = append(rewritten, "-f"+value)
 		default:
 			rewritten = append(rewritten, arg)
+		}
+	}
+	return rewritten, nil
+}
+
+func relativizeMongoCreateArgs(args []string, workspaceRoot string, cwd string, aliasDir string) ([]string, error) {
+	rewritten := make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch {
+		case arg == "--eval" || arg == "-e":
+			rewritten = append(rewritten, arg)
+			if i+1 < len(args) {
+				rewritten = append(rewritten, args[i+1])
+				i++
+			}
+		case arg == "-f" || arg == "--file":
+			rewritten = append(rewritten, arg)
+			if i+1 >= len(args) {
+				continue
+			}
+			value, err := relativizeCreatePathArg(args[i+1], workspaceRoot, cwd, aliasDir)
+			if err != nil {
+				return nil, err
+			}
+			rewritten = append(rewritten, value)
+			i++
+		case strings.HasPrefix(arg, "--file="):
+			value, err := relativizeCreatePathArg(strings.TrimPrefix(arg, "--file="), workspaceRoot, cwd, aliasDir)
+			if err != nil {
+				return nil, err
+			}
+			rewritten = append(rewritten, "--file="+value)
+		case strings.HasPrefix(arg, "-"):
+			rewritten = append(rewritten, arg)
+		default:
+			value, err := relativizeCreatePathArg(arg, workspaceRoot, cwd, aliasDir)
+			if err != nil {
+				return nil, err
+			}
+			rewritten = append(rewritten, value)
 		}
 	}
 	return rewritten, nil

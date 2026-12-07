@@ -98,11 +98,14 @@ func PrintUsage(w io.Writer) {
 	fmt.Fprintln(w, "  run      Run a repo alias against an instance")
 	fmt.Fprintln(w, "  run:psql  Run a command against an instance (psql)")
 	fmt.Fprintln(w, "  run:pgbench  Run a command against an instance (pgbench)")
+	fmt.Fprintln(w, "  run:mongosh  Run a script against an instance (mongosh)")
 	fmt.Fprintln(w, "  plan     Compute a prepare plan from a repo alias")
 	fmt.Fprintln(w, "  plan:psql  Compute a prepare plan with psql")
 	fmt.Fprintln(w, "  plan:lb    Compute a prepare plan with Liquibase")
+	fmt.Fprintln(w, "  plan:mongo  Compute a prepare plan with mongosh")
 	fmt.Fprintln(w, "  prepare:psql  Prepare a database state with psql")
 	fmt.Fprintln(w, "  prepare:lb    Prepare a database state with Liquibase")
+	fmt.Fprintln(w, "  prepare:mongo  Prepare a database state with mongosh")
 	fmt.Fprintln(w, "  watch    Attach to a running prepare job")
 	fmt.Fprintln(w, "  status   Check service health")
 	fmt.Fprintln(w, "  config   Manage server config")
@@ -220,6 +223,14 @@ func isPrepareArgValue(args []string, idx int) bool {
 			prev == "--image" ||
 			prev == "-f" ||
 			prev == "--file"
+	case "prepare:mongo":
+		return prev == "--provenance-path" ||
+			prev == "--ref" ||
+			prev == "--ref-mode" ||
+			prev == "--image" ||
+			prev == "-f" ||
+			prev == "--file" ||
+			prev == "--eval"
 	case "prepare:lb":
 		return prev == "--provenance-path" ||
 			prev == "--ref" ||

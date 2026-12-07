@@ -79,6 +79,7 @@ type PrepareOptions struct {
 
 	ImageID          string
 	PsqlArgs         []string
+	MongoshArgs      []string
 	LiquibaseArgs    []string
 	LiquibaseVersion string
 	WorkDir          string
@@ -344,6 +345,7 @@ func BuildPrepareJobRequest(opts PrepareOptions, planOnly bool) client.PrepareJo
 		PrepareKind:      prepareKind,
 		ImageID:          opts.ImageID,
 		PsqlArgs:         opts.PsqlArgs,
+		MongoshArgs:      opts.MongoshArgs,
 		LiquibaseArgs:    opts.LiquibaseArgs,
 		LiquibaseVersion: opts.LiquibaseVersion,
 		WorkDir:          opts.WorkDir,

@@ -9,6 +9,7 @@ import (
 	"github.com/sqlrs/cli/internal/cli/runkind"
 	"github.com/sqlrs/cli/internal/inputset"
 	inputliquibase "github.com/sqlrs/cli/internal/inputset/liquibase"
+	inputmongo "github.com/sqlrs/cli/internal/inputset/mongo"
 	inputpgbench "github.com/sqlrs/cli/internal/inputset/pgbench"
 	inputpsql "github.com/sqlrs/cli/internal/inputset/psql"
 )
@@ -105,6 +106,8 @@ func validatePrepareAliasPaths(kind string, args []string, aliasPath string, wor
 		return mapInputsetIssues(inputpsql.ValidateArgs(args, newAliasResolver(workspaceRoot, aliasPath), inputset.OSFileSystem{}))
 	case "lb":
 		return mapInputsetIssues(inputliquibase.ValidateArgs(args, newAliasResolver(workspaceRoot, aliasPath), inputset.OSFileSystem{}))
+	case "mongo":
+		return mapInputsetIssues(inputmongo.ValidateArgs(args, newAliasResolver(workspaceRoot, aliasPath), inputset.OSFileSystem{}))
 	default:
 		return nil
 	}
@@ -116,6 +119,8 @@ func validateRunAliasPaths(kind string, args []string, aliasPath string, workspa
 		return mapInputsetIssues(inputpsql.ValidateArgs(args, newAliasResolver(workspaceRoot, aliasPath), inputset.OSFileSystem{}))
 	case runkind.KindPgbench:
 		return mapInputsetIssues(inputpgbench.ValidateArgs(args, newAliasResolver(workspaceRoot, aliasPath), inputset.OSFileSystem{}))
+	case runkind.KindMongosh:
+		return mapInputsetIssues(inputmongo.ValidateArgs(args, newAliasResolver(workspaceRoot, aliasPath), inputset.OSFileSystem{}))
 	default:
 		return nil
 	}

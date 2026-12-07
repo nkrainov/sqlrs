@@ -7,6 +7,7 @@ import (
 	"github.com/sqlrs/cli/internal/alias"
 	"github.com/sqlrs/cli/internal/inputset"
 	inputliquibase "github.com/sqlrs/cli/internal/inputset/liquibase"
+	inputmongo "github.com/sqlrs/cli/internal/inputset/mongo"
 	inputpgbench "github.com/sqlrs/cli/internal/inputset/pgbench"
 	inputpsql "github.com/sqlrs/cli/internal/inputset/psql"
 	"gopkg.in/yaml.v3"
@@ -67,10 +68,14 @@ func aliasCoveragePaths(workspaceRoot string, entry alias.Entry) (map[string]str
 	switch entry.Class {
 	case alias.ClassPrepare:
 		switch def.Kind {
+		case "mongosh":
+			inputSet, err = inputmongo.Collect(def.Args, resolver, inputset.OSFileSystem{})
 		case "psql":
 			inputSet, err = inputpsql.Collect(def.Args, resolver, inputset.OSFileSystem{})
 		case "lb":
 			inputSet, err = inputliquibase.Collect(def.Args, resolver, inputset.OSFileSystem{})
+		case "mongo":
+			inputSet, err = inputmongo.Collect(def.Args, resolver, inputset.OSFileSystem{})
 		default:
 			return nil, nil
 		}

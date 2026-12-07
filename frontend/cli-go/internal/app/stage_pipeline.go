@@ -114,6 +114,15 @@ func buildStageRuntime(stderr io.Writer, runOpts cli.PrepareOptions, cfg config.
 		runtime.opts.PsqlArgs = bound.PsqlArgs
 		runtime.opts.Stdin = bound.Stdin
 		runtime.opts.PrepareKind = "psql"
+	case "mongo":
+		bound, err := bindPrepareMongoshInputsFn(runOpts, req.workspaceRoot, req.cwd, req.parsed, actualRef)
+		if err != nil {
+			return stageRuntime{}, err
+		}
+		runtime.cleanup = bound.cleanup
+		runtime.opts.MongoshArgs = bound.MongoshArgs
+		runtime.opts.Stdin = bound.Stdin
+		runtime.opts.PrepareKind = "mongo"
 	case "lb":
 		bound, err := bindPrepareLiquibaseInputsFn(runOpts, req.workspaceRoot, req.cwd, req.parsed, actualRef, req.relativizeLiquibasePath)
 		if err != nil {

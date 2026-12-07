@@ -29,25 +29,27 @@ type runnerDeps struct {
 	resolveCommandContext     func(string, cli.GlobalOptions) (commandContext, error)
 	resolveEffectiveAuthToken func(context.Context, commandContext) (commandContext, error)
 
-	runInit         func(io.Writer, string, string, []string, bool) error
-	runAuth         func(io.Writer, io.Writer, string, cli.GlobalOptions, []string) error
-	runDiff         func(io.Writer, io.Writer, string, []string, string, bool) error
-	runAlias        func(io.Writer, commandContext, []string) error
-	runDiscover     func(io.Writer, io.Writer, commandContext, []string, string) error
-	runLs           func(io.Writer, cli.LsOptions, []string, string) error
-	runRm           func(io.Writer, cli.RmOptions, []string, string) error
-	runPrepare      func(io.Writer, io.Writer, cli.PrepareOptions, config.LoadedConfig, string, string, []string) error
-	prepareResult   func(stdoutAndErr, cli.PrepareOptions, config.LoadedConfig, string, string, []string) (client.PrepareJobResult, bool, error)
-	runPrepareLB    func(io.Writer, io.Writer, cli.PrepareOptions, config.LoadedConfig, string, string, []string) error
-	prepareResultLB func(stdoutAndErr, cli.PrepareOptions, config.LoadedConfig, string, string, []string) (client.PrepareJobResult, bool, error)
-	runPlan         func(io.Writer, io.Writer, cli.PrepareOptions, config.LoadedConfig, string, string, []string, string, string) error
-	runCache        func(io.Writer, io.Writer, cli.PrepareOptions, config.LoadedConfig, string, string, []string, string) error
-	runRun          func(io.Writer, io.Writer, cli.RunOptions, string, []string, string, string) error
-	runStatus       func(io.Writer, cli.StatusOptions, string, string, []string) error
-	runWatch        func(io.Writer, cli.PrepareOptions, []string) error
-	runConfig       func(io.Writer, cli.ConfigOptions, []string, string) error
-	runUser         func(io.Writer, commandContext, []string, string) error
-	runOrg          func(io.Writer, commandContext, []string, string) error
+	runInit            func(io.Writer, string, string, []string, bool) error
+	runAuth            func(io.Writer, io.Writer, string, cli.GlobalOptions, []string) error
+	runDiff            func(io.Writer, io.Writer, string, []string, string, bool) error
+	runAlias           func(io.Writer, commandContext, []string) error
+	runDiscover        func(io.Writer, io.Writer, commandContext, []string, string) error
+	runLs              func(io.Writer, cli.LsOptions, []string, string) error
+	runRm              func(io.Writer, cli.RmOptions, []string, string) error
+	runPrepare         func(io.Writer, io.Writer, cli.PrepareOptions, config.LoadedConfig, string, string, []string) error
+	prepareResult      func(stdoutAndErr, cli.PrepareOptions, config.LoadedConfig, string, string, []string) (client.PrepareJobResult, bool, error)
+	runPrepareLB       func(io.Writer, io.Writer, cli.PrepareOptions, config.LoadedConfig, string, string, []string) error
+	prepareResultLB    func(stdoutAndErr, cli.PrepareOptions, config.LoadedConfig, string, string, []string) (client.PrepareJobResult, bool, error)
+	runPrepareMongo    func(io.Writer, io.Writer, cli.PrepareOptions, config.LoadedConfig, string, string, []string) error
+	prepareResultMongo func(stdoutAndErr, cli.PrepareOptions, config.LoadedConfig, string, string, []string) (client.PrepareJobResult, bool, error)
+	runPlan            func(io.Writer, io.Writer, cli.PrepareOptions, config.LoadedConfig, string, string, []string, string, string) error
+	runCache           func(io.Writer, io.Writer, cli.PrepareOptions, config.LoadedConfig, string, string, []string, string) error
+	runRun             func(io.Writer, io.Writer, cli.RunOptions, string, []string, string, string) error
+	runStatus          func(io.Writer, cli.StatusOptions, string, string, []string) error
+	runWatch           func(io.Writer, cli.PrepareOptions, []string) error
+	runConfig          func(io.Writer, cli.ConfigOptions, []string, string) error
+	runUser            func(io.Writer, commandContext, []string, string) error
+	runOrg             func(io.Writer, commandContext, []string, string) error
 
 	cleanupPreparedInstance func(context.Context, io.Writer, cli.RunOptions, string, bool)
 }
@@ -116,6 +118,12 @@ func (deps *runnerDeps) withDefaults() {
 	}
 	if deps.prepareResultLB == nil {
 		deps.prepareResultLB = prepareResultLiquibase
+	}
+	if deps.runPrepareMongo == nil {
+		deps.runPrepareMongo = runPrepareMongo
+	}
+	if deps.prepareResultMongo == nil {
+		deps.prepareResultMongo = prepareResultMongo
 	}
 	if deps.runPlan == nil {
 		deps.runPlan = runPlanKind
@@ -252,6 +260,19 @@ func (r runner) run(args []string) error {
 				return nil
 			}
 			prepared = &result
+		case "prepare:mongo":
+			prepareOpts := cmdCtx.prepareOptions(len(commands) > 1)
+			if len(commands) == 1 {
+				return r.deps.runPrepareMongo(r.deps.stdout, r.deps.stderr, prepareOpts, cmdCtx.cfgResult, cmdCtx.workspaceRoot, cmdCtx.cwd, cmd.Args)
+			}
+			result, handled, err := r.deps.prepareResultMongo(stdoutAndErr{stdout: r.deps.stdout, stderr: r.deps.stderr}, prepareOpts, cmdCtx.cfgResult, cmdCtx.workspaceRoot, cmdCtx.cwd, cmd.Args)
+			if err != nil {
+				return err
+			}
+			if handled {
+				return nil
+			}
+			prepared = &result
 		case "prepare:lb":
 			prepareOpts := cmdCtx.prepareOptions(len(commands) > 1)
 			if len(commands) == 1 {
@@ -270,6 +291,11 @@ func (r runner) run(args []string) error {
 				return fmt.Errorf("plan cannot be combined with other commands")
 			}
 			return r.deps.runPlan(r.deps.stdout, r.deps.stderr, cmdCtx.prepareOptions(false), cmdCtx.cfgResult, cmdCtx.workspaceRoot, cmdCtx.cwd, cmd.Args, cmdCtx.output, "psql")
+		case "plan:mongo":
+			if len(commands) > 1 {
+				return fmt.Errorf("plan cannot be combined with other commands")
+			}
+			return r.deps.runPlan(r.deps.stdout, r.deps.stderr, cmdCtx.prepareOptions(false), cmdCtx.cfgResult, cmdCtx.workspaceRoot, cmdCtx.cwd, cmd.Args, cmdCtx.output, "mongo")
 		case "plan:lb":
 			if len(commands) > 1 {
 				return fmt.Errorf("plan cannot be combined with other commands")
@@ -282,6 +308,15 @@ func (r runner) run(args []string) error {
 				defer r.deps.cleanupPreparedInstance(context.Background(), r.deps.stderr, runOpts, prepared.InstanceID, cmdCtx.verbose)
 			}
 			if err := r.deps.runRun(r.deps.stdout, r.deps.stderr, runOpts, "psql", cmd.Args, cmdCtx.workspaceRoot, cmdCtx.cwd); err != nil {
+				return err
+			}
+		case "run:mongosh":
+			runOpts := cmdCtx.runOptions()
+			if prepared != nil {
+				runOpts.InstanceRef = prepared.InstanceID
+				defer r.deps.cleanupPreparedInstance(context.Background(), r.deps.stderr, runOpts, prepared.InstanceID, cmdCtx.verbose)
+			}
+			if err := r.deps.runRun(r.deps.stdout, r.deps.stderr, runOpts, "mongosh", cmd.Args, cmdCtx.workspaceRoot, cmdCtx.cwd); err != nil {
 				return err
 			}
 		case "run:pgbench":
@@ -367,6 +402,46 @@ func (r runner) run(args []string) error {
 					mode:          stageModePrepare,
 					class:         "alias",
 					kind:          "psql",
+					parsed:        parsed,
+					workspaceRoot: cmdCtx.workspaceRoot,
+					cwd:           cmdCtx.cwd,
+					invocationCwd: cmdCtx.cwd,
+					aliasPath:     aliasPath,
+					ref:           ref,
+				})
+				if err != nil {
+					return err
+				}
+				if handled {
+					return nil
+				}
+				prepared = &result
+			case "mongo":
+				if len(commands) == 1 {
+					result, handled, err := prepareResultStageRequest(stdoutAndErr{stdout: r.deps.stdout, stderr: r.deps.stderr}, prepareOpts, cmdCtx.cfgResult, stageRunRequest{
+						mode:          stageModePrepare,
+						class:         "alias",
+						kind:          "mongo",
+						parsed:        parsed,
+						workspaceRoot: cmdCtx.workspaceRoot,
+						cwd:           cmdCtx.cwd,
+						invocationCwd: cmdCtx.cwd,
+						aliasPath:     aliasPath,
+						ref:           ref,
+					})
+					if err != nil {
+						return err
+					}
+					if handled {
+						return nil
+					}
+					fmt.Fprintf(r.deps.stdout, "DSN=%s\n", result.DSN)
+					return nil
+				}
+				result, handled, err := prepareResultStageRequest(stdoutAndErr{stdout: r.deps.stdout, stderr: r.deps.stderr}, prepareOpts, cmdCtx.cfgResult, stageRunRequest{
+					mode:          stageModePrepare,
+					class:         "alias",
+					kind:          "mongo",
 					parsed:        parsed,
 					workspaceRoot: cmdCtx.workspaceRoot,
 					cwd:           cmdCtx.cwd,
@@ -525,9 +600,9 @@ func commandsNeedEffectiveAuthToken(commands []cli.Command) bool {
 	for _, cmd := range commands {
 		name := strings.TrimSpace(cmd.Name)
 		switch name {
-		case "cache", "ls", "rm", "run", "run:psql", "run:pgbench", "status", "user", "org", "watch":
+		case "cache", "ls", "rm", "run", "run:psql", "run:pgbench", "run:mongosh", "status", "user", "org", "watch":
 			return true
-		case "plan", "plan:psql", "plan:lb", "prepare", "prepare:psql", "prepare:lb":
+		case "plan", "plan:psql", "plan:lb", "plan:mongo", "prepare", "prepare:psql", "prepare:lb", "prepare:mongo":
 			return true
 		}
 	}

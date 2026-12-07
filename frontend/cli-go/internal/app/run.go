@@ -10,6 +10,7 @@ import (
 	"github.com/sqlrs/cli/internal/cli"
 	"github.com/sqlrs/cli/internal/cli/runkind"
 	"github.com/sqlrs/cli/internal/inputset"
+	inputmongo "github.com/sqlrs/cli/internal/inputset/mongo"
 	inputpgbench "github.com/sqlrs/cli/internal/inputset/pgbench"
 	inputpsql "github.com/sqlrs/cli/internal/inputset/psql"
 	"github.com/sqlrs/cli/internal/refctx"
@@ -195,6 +196,17 @@ func runRunParsed(stdout io.Writer, stderr io.Writer, runOpts cli.RunOptions, ki
 		runOpts.Steps = steps
 		runOpts.Args = nil
 		runOpts.Stdin = nil
+	case runkind.KindMongosh:
+		if parsed.Command != "" {
+			runArgs = append([]string{parsed.Command}, runArgs...)
+		}
+		steps, err := buildMongoshRunStepsForContext(runArgs, workspaceRoot, bindCWD, actualRef)
+		if err != nil {
+			return err
+		}
+		runOpts.Steps = steps
+		runOpts.Args = nil
+		runOpts.Stdin = nil
 	case runkind.KindPgbench:
 		normalizedArgs, stdinValue, err := materializePgbenchRunArgsForContext(runArgs, workspaceRoot, bindCWD, actualRef, os.Stdin)
 		if err != nil {
@@ -236,6 +248,32 @@ func buildPsqlRunStepsForContext(args []string, workspaceRoot string, cwd string
 		baseDir = ctx.BaseDir
 	}
 	return buildPsqlRunStepsWithResolver(args, inputset.NewWorkspaceResolver(root, baseDir, nil), stdin, ctx.FileSystem)
+}
+
+func buildMongoshRunStepsForContext(args []string, workspaceRoot string, cwd string, ctx *refctx.Context) ([]cli.RunStep, error) {
+	root := workspaceRoot
+	baseDir := cwd
+	var fs inputset.FileSystem = inputset.OSFileSystem{}
+	if ctx != nil {
+		if trimmed := strings.TrimSpace(ctx.WorkspaceRoot); trimmed != "" {
+			root = trimmed
+		}
+		if baseDir == "" {
+			baseDir = ctx.BaseDir
+		}
+		if ctx.FileSystem != nil {
+			fs = ctx.FileSystem
+		}
+	}
+	steps, err := inputmongo.BuildRunSteps(args, inputset.NewWorkspaceResolver(root, baseDir, nil), fs)
+	if err != nil {
+		return nil, wrapInputsetError(err)
+	}
+	out := make([]cli.RunStep, 0, len(steps))
+	for _, step := range steps {
+		out = append(out, cli.RunStep{Args: step.Args, Stdin: step.Stdin})
+	}
+	return out, nil
 }
 
 func buildPsqlRunStepsWithResolver(args []string, resolver inputset.Resolver, stdin io.Reader, fs inputset.FileSystem) ([]cli.RunStep, error) {

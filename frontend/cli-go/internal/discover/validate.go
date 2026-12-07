@@ -8,6 +8,7 @@ import (
 	"github.com/sqlrs/cli/internal/alias"
 	"github.com/sqlrs/cli/internal/inputset"
 	inputliquibase "github.com/sqlrs/cli/internal/inputset/liquibase"
+	inputmongo "github.com/sqlrs/cli/internal/inputset/mongo"
 	inputpgbench "github.com/sqlrs/cli/internal/inputset/pgbench"
 	inputpsql "github.com/sqlrs/cli/internal/inputset/psql"
 )
@@ -70,6 +71,8 @@ func validateCandidate(proposal candidateProposal, workspaceRoot string, cwd str
 		inputSet, err = inputpsql.Collect([]string{"-f", validationPathForAliasDir(proposal.AbsPath, proposal.CwdRel, aliasDir)}, resolver, inputset.OSFileSystem{})
 	case proposal.Class == alias.ClassPrepare && proposal.Kind == "lb":
 		inputSet, err = inputliquibase.Collect(liquibaseDiscoverArgs(proposal.CwdRel), workspaceResolver, inputset.OSFileSystem{})
+	case (proposal.Class == alias.ClassPrepare && proposal.Kind == "mongo") || (proposal.Class == alias.ClassRun && proposal.Kind == "mongosh"):
+		inputSet, err = inputmongo.Collect([]string{validationPathForAliasDir(proposal.AbsPath, proposal.CwdRel, aliasDir)}, resolver, inputset.OSFileSystem{})
 	case proposal.Class == alias.ClassRun && proposal.Kind == "psql":
 		inputSet, err = inputpsql.Collect([]string{"-f", validationPathForAliasDir(proposal.AbsPath, proposal.CwdRel, aliasDir)}, resolver, inputset.OSFileSystem{})
 	case proposal.Class == alias.ClassRun && proposal.Kind == "pgbench":

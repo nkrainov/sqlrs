@@ -269,3 +269,12 @@ func (h hookAliasFS) ReadDir(path string) ([]fs.DirEntry, error) {
 }
 
 var _ inputset.FileSystem = hookAliasFS{}
+
+func TestLoadPrepareAliasAcceptsMongoKind(t *testing.T) {
+	if err := validateCreateKind(ClassPrepare, "mongo"); err != nil {
+		t.Fatalf("prepare alias kind mongo rejected: %v", err)
+	}
+	if err := validateCreateKind(ClassRun, "mongosh"); err != nil {
+		t.Fatalf("run alias kind mongosh rejected: %v", err)
+	}
+}
