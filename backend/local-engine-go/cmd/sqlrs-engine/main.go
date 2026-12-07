@@ -524,8 +524,12 @@ func run(args []string) (int, error) {
 	if err != nil {
 		return 1, err
 	}
-	initDigest := sha256.Sum256([]byte("postgres-managed-init.v1;initdb;postgres-database;local-role-scram;tcp-role-scram;replication-role-scram"))
-	identityOwner, err := managedidentity.NewOwner(identityService, format.DomainRef, hex.EncodeToString(initDigest[:]))
+	postgresInitDigest := sha256.Sum256([]byte("postgres-managed-init.v1;initdb;postgres-database;local-role-scram;tcp-role-scram;replication-role-scram"))
+	mongoInitDigest := sha256.Sum256([]byte("mongo-managed-init.v1;wiredtiger;admin-database;scram-sha-256;root-role;localhost-exception-closed"))
+	identityOwner, err := managedidentity.NewEngineOwner(identityService, format.DomainRef, map[string]string{
+		managedidentity.EnginePostgres: hex.EncodeToString(postgresInitDigest[:]),
+		managedidentity.EngineMongo:    hex.EncodeToString(mongoInitDigest[:]),
+	})
 	if err != nil {
 		return 1, err
 	}
@@ -551,7 +555,7 @@ func run(args []string) (int, error) {
 		Backend:        snapshotBackendFromConfig(configMgr),
 		StateStoreRoot: stateStoreRoot,
 	})
-	connector := dbms.NewPostgres(rt, dbms.WithLogLevel(func() string {
+	connector := dbms.NewRouter(rt, dbms.WithRouterLogLevel(func() string {
 		return logLevelFromConfig(configMgr)
 	}))
 	executable, err := os.Executable()
