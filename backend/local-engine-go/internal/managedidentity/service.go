@@ -77,7 +77,7 @@ func (s *Service) ResolveOrReserveBase(ctx context.Context, selector BaseSelecto
 		return IdentityBinding{}, err
 	}
 	s.entropyMu.Lock()
-	candidate, err := Generate(s.entropy)
+	candidate, err := GenerateFor(s.entropy, selector.EngineKind)
 	s.entropyMu.Unlock()
 	if err != nil {
 		return IdentityBinding{}, err

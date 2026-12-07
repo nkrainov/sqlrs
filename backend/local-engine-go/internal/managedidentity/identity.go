@@ -14,6 +14,19 @@ import (
 // PolicyVersion separates cache namespaces when administrative identity policy changes.
 const PolicyVersion = "postgres-managed-identity.v1"
 
+const (
+	EnginePostgres = "postgres"
+	EngineMongo    = "mongo"
+)
+
+func SupportedEngine(kind string) bool {
+	return kind == EnginePostgres || kind == EngineMongo
+}
+
+func ValidManagedUsername(username string) bool {
+	return usernamePattern.MatchString(username)
+}
+
 var (
 	// ErrInvalid rejects malformed or internally inconsistent non-secret metadata.
 	ErrInvalid = errors.New("managed database identity invalid")
@@ -35,9 +48,9 @@ type BaseSelector struct {
 	PolicyVersion  string
 }
 
-// Validate accepts only the currently supported PostgreSQL identity policy.
+// Validate accepts only a supported engine identity policy.
 func (s BaseSelector) Validate() error {
-	if !referencePattern.MatchString(s.DomainRef) || s.EngineKind != "postgres" ||
+	if !referencePattern.MatchString(s.DomainRef) || !SupportedEngine(s.EngineKind) ||
 		s.PolicyVersion != PolicyVersion || !imagePattern.MatchString(s.ImageDigest) ||
 		!digestPattern.MatchString(s.InitSpecDigest) {
 		return ErrInvalid
@@ -77,7 +90,7 @@ func (i ManagedIdentity) Digest() string {
 // Validate rejects invalid shape or changed fields without a matching digest.
 // This does not establish ownership: a caller can compute a digest of its own.
 func (b IdentityBinding) Validate() error {
-	if !referencePattern.MatchString(b.LineageRef) || b.EngineKind != "postgres" ||
+	if !referencePattern.MatchString(b.LineageRef) || !SupportedEngine(b.EngineKind) ||
 		b.PolicyVersion != PolicyVersion || !usernamePattern.MatchString(b.Username) ||
 		b.IdentityDigest != b.ManagedIdentity.Digest() {
 		return ErrInvalid
@@ -90,7 +103,12 @@ func (b IdentityBinding) Validate() error {
 // initializes anything; the cache owner must atomically reserve the winner before
 // use. A failed source returns no partial identity and no underlying diagnostics.
 func Generate(source io.Reader) (IdentityBinding, error) {
-	if source == nil {
+	return GenerateFor(source, EnginePostgres)
+}
+
+// GenerateFor is Generate for an explicit engine kind.
+func GenerateFor(source io.Reader, engineKind string) (IdentityBinding, error) {
+	if source == nil || !SupportedEngine(engineKind) {
 		return IdentityBinding{}, ErrUnavailable
 	}
 	var entropy [16]byte
@@ -98,6 +116,6 @@ func Generate(source io.Reader) (IdentityBinding, error) {
 		return IdentityBinding{}, ErrUnavailable
 	}
 	suffix := hex.EncodeToString(entropy[:])
-	identity := ManagedIdentity{LineageRef: "lineage_" + suffix, EngineKind: "postgres", PolicyVersion: PolicyVersion, Username: "sqlrs_admin_" + suffix}
+	identity := ManagedIdentity{LineageRef: "lineage_" + suffix, EngineKind: engineKind, PolicyVersion: PolicyVersion, Username: "sqlrs_admin_" + suffix}
 	return IdentityBinding{ManagedIdentity: identity, IdentityDigest: identity.Digest()}, nil
 }
