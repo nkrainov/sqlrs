@@ -19,7 +19,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
-func TestManagedNativeMongo9(t *testing.T) {
+func TestManagedNativeMongo(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
 	run := func(args ...string) string {
@@ -94,7 +94,7 @@ func TestManagedNativeMongo9(t *testing.T) {
 	if proof.Binding != binding {
 		t.Fatal("proof binding mismatch")
 	}
-	
+
 	empty := request
 	empty.Password = ""
 	credential, credErr := managedMongoCredential(empty, nil)

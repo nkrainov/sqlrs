@@ -345,6 +345,9 @@ jobs:
       - name: Pull official PostgreSQL fixture
         run: docker pull postgres:17
 
+      - name: Pull official MongoDB fixture
+        run: docker pull mongo:9.0
+
       - name: Run native managed-access coverage
         working-directory: backend/local-engine-go
         run: go test -tags managedintegration ./internal/dbms -count=1 -timeout=6m -covermode=count -coverprofile=../../coverage-engine-ubuntu-24.04-managed.out
@@ -354,6 +357,25 @@ jobs:
         with:
           name: coverage-engine-ubuntu-24.04-managed
           path: coverage-engine-ubuntu-24.04-managed.out
+
+  coverage-mongo-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Go (mongo-tests)
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: test/mongo-tests/go.mod
+
+      - name: Pull official MongoDB fixture
+        run: docker pull mongo:9.0
+
+      - name: Run MongoDB reproducibility scenarios
+        working-directory: test/mongo-tests
+        run: GOWORK=off go test -count=1 -timeout=15m ./...
 
   coverage-cli:
     runs-on: ${{ matrix.runner }}
