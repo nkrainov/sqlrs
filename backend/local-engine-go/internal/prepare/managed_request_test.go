@@ -52,7 +52,7 @@ func TestManagedPreparePlanningAndRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner, err := managedidentity.NewOwner(service, format.DomainRef, strings.Repeat("b", 64))
+	owner, err := managedidentity.NewEngineOwner(service, format.DomainRef, map[string]string{managedidentity.EnginePostgres: strings.Repeat("b", 64)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +186,7 @@ func TestManagedPreparePlanningAndRecovery(t *testing.T) {
 	if _, err := m.prepareFromJob(bad); err == nil {
 		t.Fatal("recovery accepted a changed digest")
 	}
-	other, err := managedidentity.NewOwner(service, format.DomainRef, strings.Repeat("c", 64))
+	other, err := managedidentity.NewEngineOwner(service, format.DomainRef, map[string]string{managedidentity.EnginePostgres: strings.Repeat("c", 64)})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -98,13 +98,13 @@ func TestLoadOrPlanTasksReplansLegacySingleStepPsqlShape(t *testing.T) {
 			OutputStateID: &legacyStateID,
 		},
 		{
-			JobID:       "job-1",
-			TaskID:      "prepare-instance",
-			Position:    2,
-			Type:        "prepare_instance",
-			Status:      StatusQueued,
-			InputKind:   strPtr("state"),
-			InputID:     &legacyStateID,
+			JobID:        "job-1",
+			TaskID:       "prepare-instance",
+			Position:     2,
+			Type:         "prepare_instance",
+			Status:       StatusQueued,
+			InputKind:    strPtr("state"),
+			InputID:      &legacyStateID,
 			InstanceMode: strPtr("runtime"),
 		},
 	}); err != nil {
@@ -231,7 +231,7 @@ func TestComputeJobSignatureReturnsTaskHashError(t *testing.T) {
 			PrepareKind: "psql",
 			ImageID:     "image-1@sha256:abc",
 		},
-		psqlInputs: []psqlInput{
+		commandInputs: []commandInput{
 			{kind: "file", value: filepath.Join(t.TempDir(), "missing.sql")},
 		},
 	}
@@ -273,11 +273,11 @@ func TestBuildPlanPsqlReturnsTaskHashError(t *testing.T) {
 			PrepareKind: "psql",
 			ImageID:     "image-1",
 		},
-		psqlInputs: []psqlInput{
+		commandInputs: []commandInput{
 			{kind: "file", value: filepath.Join(t.TempDir(), "missing.sql")},
 		},
 	}
-	_, _, errResp := mgr.buildPlanPsql(prepared)
+	_, _, errResp := mgr.buildPlanCommand(prepared)
 	if errResp == nil || !strings.Contains(errResp.Message, "cannot compute psql content hash") {
 		t.Fatalf("expected task hash error, got %+v", errResp)
 	}
@@ -289,11 +289,11 @@ func TestBuildPlanPsqlRequiresResolvedImage(t *testing.T) {
 		request: Request{
 			PrepareKind: "psql",
 		},
-		psqlInputs: []psqlInput{
+		commandInputs: []commandInput{
 			{kind: "command", value: "select 1"},
 		},
 	}
-	_, _, errResp := mgr.buildPlanPsql(prepared)
+	_, _, errResp := mgr.buildPlanCommand(prepared)
 	if errResp == nil || !strings.Contains(errResp.Message, "resolved image id is required") {
 		t.Fatalf("expected resolved image error, got %+v", errResp)
 	}

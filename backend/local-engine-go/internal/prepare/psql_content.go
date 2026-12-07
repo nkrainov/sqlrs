@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-type psqlInput struct {
+type commandInput struct {
 	kind  string
 	value string
 }
@@ -20,13 +20,13 @@ type psqlContentDigest struct {
 	filePaths []string
 }
 
-func computePsqlContentDigest(inputs []psqlInput, workDir string) (psqlContentDigest, error) {
+func computeCommandContentDigest(inputs []commandInput, workDir string) (psqlContentDigest, error) {
 	locker := &contentLock{files: map[string]*os.File{}}
 	defer locker.Close()
-	return computePsqlContentDigestWithLock(inputs, workDir, locker)
+	return computeCommandContentDigestWithLock(inputs, workDir, locker)
 }
 
-func computePsqlContentDigestWithLock(inputs []psqlInput, workDir string, locker *contentLock) (psqlContentDigest, error) {
+func computeCommandContentDigestWithLock(inputs []commandInput, workDir string, locker *contentLock) (psqlContentDigest, error) {
 	builder := &strings.Builder{}
 	tracker := &psqlContentTracker{
 		workDir: workDir,

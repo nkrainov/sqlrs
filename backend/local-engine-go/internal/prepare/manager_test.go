@@ -336,13 +336,13 @@ func (f *fakeDBMS) ResumeSnapshot(ctx context.Context, instance engineRuntime.In
 }
 
 type fakePsqlRunner struct {
-	runs      []PsqlRunRequest
+	runs      []CommandRunRequest
 	instances []engineRuntime.Instance
 	output    string
 	err       error
 }
 
-func (f *fakePsqlRunner) Run(ctx context.Context, instance engineRuntime.Instance, req PsqlRunRequest) (string, error) {
+func (f *fakePsqlRunner) Run(ctx context.Context, instance engineRuntime.Instance, req CommandRunRequest) (string, error) {
 	f.runs = append(f.runs, req)
 	f.instances = append(f.instances, instance)
 	if f.err != nil {
@@ -356,7 +356,7 @@ type streamingPsqlRunner struct {
 	err    error
 }
 
-func (s *streamingPsqlRunner) Run(ctx context.Context, instance engineRuntime.Instance, req PsqlRunRequest) (string, error) {
+func (s *streamingPsqlRunner) Run(ctx context.Context, instance engineRuntime.Instance, req CommandRunRequest) (string, error) {
 	if sink := engineRuntime.LogSinkFromContext(ctx); sink != nil {
 		sink("streamed line")
 	}
@@ -605,7 +605,7 @@ func TestSubmitIDGenFails(t *testing.T) {
 		IDGen: func() (string, error) {
 			return "", errors.New("boom")
 		},
-		Psql: &fakePsqlRunner{},
+		CommandRunner: &fakePsqlRunner{},
 	})
 	if err != nil {
 		t.Fatalf("NewManager: %v", err)
@@ -725,7 +725,7 @@ func TestSubmitEmitsPsqlOutputLog(t *testing.T) {
 	store := &fakeStore{}
 	queueStore := newQueueStore(t)
 	psql := &fakePsqlRunner{output: "psql output line"}
-	mgr := newManagerWithDeps(t, store, queueStore, &testDeps{psql: psql})
+	mgr := newManagerWithDeps(t, store, queueStore, &testDeps{commandRunner: psql})
 
 	accepted, err := mgr.Submit(context.Background(), Request{
 		PrepareKind: "psql",
@@ -756,7 +756,7 @@ func TestSubmitSkipsPsqlOutputReplayWhenLogSinkStreams(t *testing.T) {
 	store := &fakeStore{}
 	queueStore := newQueueStore(t)
 	psql := &streamingPsqlRunner{output: "psql output line"}
-	mgr := newManagerWithDeps(t, store, queueStore, &testDeps{psql: psql})
+	mgr := newManagerWithDeps(t, store, queueStore, &testDeps{commandRunner: psql})
 
 	accepted, err := mgr.Submit(context.Background(), Request{
 		PrepareKind: "psql",
@@ -1940,7 +1940,7 @@ func TestExecuteStateTaskCancelled(t *testing.T) {
 func TestExecuteStateTaskPsqlError(t *testing.T) {
 	store := &fakeStore{}
 	psql := &fakePsqlRunner{err: errors.New("boom"), output: "psql failed"}
-	mgr := newManagerWithDeps(t, store, newQueueStore(t), &testDeps{psql: psql})
+	mgr := newManagerWithDeps(t, store, newQueueStore(t), &testDeps{commandRunner: psql})
 
 	prepared, err := mgr.prepareRequest(Request{
 		PrepareKind: "psql",
@@ -2936,7 +2936,7 @@ func TestHeartbeatRepeatsRunningTask(t *testing.T) {
 		DBMS:           &fakeDBMS{},
 		StateStoreRoot: t.TempDir(),
 		Config:         &fakeConfigStore{value: 2},
-		Psql:           &fakePsqlRunner{},
+		CommandRunner:  &fakePsqlRunner{},
 		Version:        "v1",
 		Now:            time.Now,
 		IDGen:          func() (string, error) { return "job-1", nil },
@@ -2998,7 +2998,7 @@ func TestHeartbeatRepeatsLogEvent(t *testing.T) {
 		DBMS:           &fakeDBMS{},
 		StateStoreRoot: t.TempDir(),
 		Config:         &fakeConfigStore{value: 2},
-		Psql:           &fakePsqlRunner{},
+		CommandRunner:  &fakePsqlRunner{},
 		Version:        "v1",
 		Now:            time.Now,
 		IDGen:          func() (string, error) { return "job-1", nil },
@@ -3054,7 +3054,7 @@ func TestHeartbeatStopsAfterTaskComplete(t *testing.T) {
 		DBMS:           &fakeDBMS{},
 		StateStoreRoot: t.TempDir(),
 		Config:         &fakeConfigStore{value: 2},
-		Psql:           &fakePsqlRunner{},
+		CommandRunner:  &fakePsqlRunner{},
 		Version:        "v1",
 		Now:            time.Now,
 		IDGen:          func() (string, error) { return "job-1", nil },
@@ -3247,7 +3247,7 @@ func TestHeartbeatStopsOnStatusEvent(t *testing.T) {
 		DBMS:           &fakeDBMS{},
 		StateStoreRoot: t.TempDir(),
 		Config:         &fakeConfigStore{value: 2},
-		Psql:           &fakePsqlRunner{},
+		CommandRunner:  &fakePsqlRunner{},
 		Version:        "v1",
 		Now:            time.Now,
 		IDGen:          func() (string, error) { return "job-1", nil },
@@ -3313,7 +3313,7 @@ func TestStartHeartbeatNoEvent(t *testing.T) {
 		DBMS:           &fakeDBMS{},
 		StateStoreRoot: t.TempDir(),
 		Config:         &fakeConfigStore{value: 2},
-		Psql:           &fakePsqlRunner{},
+		CommandRunner:  &fakePsqlRunner{},
 		Version:        "v1",
 		Now:            time.Now,
 		IDGen:          func() (string, error) { return "job-1", nil },
@@ -3498,7 +3498,7 @@ func TestNewManagerDefaultIDGen(t *testing.T) {
 		StateFS:        &fakeStateFS{},
 		DBMS:           &fakeDBMS{},
 		StateStoreRoot: filepath.Join(t.TempDir(), "state-store"),
-		Psql:           &fakePsqlRunner{},
+		CommandRunner:  &fakePsqlRunner{},
 	})
 	if err != nil {
 		t.Fatalf("NewManager: %v", err)
@@ -4315,14 +4315,14 @@ func TestFailJobUpdateJobError(t *testing.T) {
 }
 
 type testDeps struct {
-	runtime   *fakeRuntime
-	statefs   *fakeStateFS
-	dbms      *fakeDBMS
-	psql      psqlRunner
-	liquibase liquibaseRunner
-	stateRoot string
-	config    config.Store
-	validate  func(root string) error
+	runtime       *fakeRuntime
+	statefs       *fakeStateFS
+	dbms          *fakeDBMS
+	commandRunner commandRunner
+	liquibase     liquibaseRunner
+	stateRoot     string
+	config        config.Store
+	validate      func(root string) error
 }
 
 type fakeConfigStore struct {
@@ -4407,8 +4407,8 @@ func newManagerWithDeps(t *testing.T, store store.Store, queueStore queue.Store,
 	if deps.dbms == nil {
 		deps.dbms = &fakeDBMS{}
 	}
-	if deps.psql == nil {
-		deps.psql = &fakePsqlRunner{}
+	if deps.commandRunner == nil {
+		deps.commandRunner = &fakePsqlRunner{}
 	}
 	if deps.liquibase == nil {
 		deps.liquibase = &fakeLiquibaseRunner{}
@@ -4439,7 +4439,7 @@ func newManagerWithDeps(t *testing.T, store store.Store, queueStore queue.Store,
 		DBMS:           deps.dbms,
 		StateStoreRoot: stateRoot,
 		Config:         deps.config,
-		Psql:           deps.psql,
+		CommandRunner:  deps.commandRunner,
 		Liquibase:      deps.liquibase,
 		Version:        "v1",
 		Now:            func() time.Time { return now },

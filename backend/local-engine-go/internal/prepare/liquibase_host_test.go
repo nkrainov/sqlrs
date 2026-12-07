@@ -384,5 +384,3 @@ func TestHelperProcessEnvRelocatesGoCoverDir(t *testing.T) {
 	}
 	t.Fatalf("expected helper env to include GOCOVERDIR, got %v", env)
 }
-
-

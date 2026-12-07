@@ -119,7 +119,7 @@ func (f *fakeDBMS) ResumeSnapshot(ctx context.Context, instance engineRuntime.In
 
 type fakePsqlRunner struct{}
 
-func (f *fakePsqlRunner) Run(ctx context.Context, instance engineRuntime.Instance, req prepare.PsqlRunRequest) (string, error) {
+func (f *fakePsqlRunner) Run(ctx context.Context, instance engineRuntime.Instance, req prepare.CommandRunRequest) (string, error) {
 	return "", nil
 }
 
@@ -133,7 +133,7 @@ func newPrepareManager(t *testing.T, store store.Store, queueStore queue.Store, 
 		StateFS:        &fakeStateFS{},
 		DBMS:           &fakeDBMS{},
 		StateStoreRoot: stateRoot,
-		Psql:           &fakePsqlRunner{},
+		CommandRunner:  &fakePsqlRunner{},
 		Version:        "test",
 		Async:          false,
 	}

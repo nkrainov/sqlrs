@@ -151,7 +151,7 @@ func newMainPathNativeFixture(t *testing.T) mainPathNativeFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner, err := managedidentity.NewOwner(ids, format.DomainRef, strings.Repeat("b", 64))
+	owner, err := managedidentity.NewEngineOwner(ids, format.DomainRef, map[string]string{managedidentity.EnginePostgres: strings.Repeat("b", 64)})
 	if err != nil {
 		t.Fatal(err)
 	}

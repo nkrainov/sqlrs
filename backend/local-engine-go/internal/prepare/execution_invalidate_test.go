@@ -212,7 +212,7 @@ func newManagerWithStoreAndStateFS(t *testing.T, st store.Store, fs statefs.Stat
 		DBMS:           &fakeDBMS{},
 		StateStoreRoot: filepath.Join(t.TempDir(), "state-store"),
 		Version:        "v1",
-		Psql:           containerPsqlRunner{runtime: &fakeRuntime{}},
+		CommandRunner:  containerCommandRunner{runtime: &fakeRuntime{}},
 		Liquibase:      hostLiquibaseRunner{},
 		Now:            func() time.Time { return time.Unix(0, 0).UTC() },
 	})

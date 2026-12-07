@@ -45,7 +45,7 @@ type Options struct {
 	DBMS               dbms.Connector
 	StateStoreRoot     string
 	Config             config.Store
-	Psql               psqlRunner
+	CommandRunner      commandRunner
 	Liquibase          liquibaseRunner
 	ContainerLiquibase *LiquibaseContainerDeps
 	Version            string
@@ -74,7 +74,7 @@ type PrepareService struct {
 	dbms               dbms.Connector
 	stateStoreRoot     string
 	config             config.Store
-	psql               psqlRunner
+	commandRunner      commandRunner
 	liquibase          liquibaseRunner
 	containerLiquibase *LiquibaseContainerDeps
 	inventoryCache     liquibaseInventoryCache
@@ -128,9 +128,9 @@ type preparedRequest struct {
 	filePaths                 []string
 	liquibaseMounts           []runtime.Mount
 	resolvedImageID           string
-	psqlInputs                []psqlInput
-	psqlSteps                 []psqlStep
-	psqlWorkDir               string
+	commandInputs             []commandInput
+	commandSteps              []commandStep
+	commandWorkDir            string
 	liquibaseLockPaths        []string
 	liquibaseSearchPaths      []string
 	liquibaseWorkDir          string
@@ -171,9 +171,9 @@ func NewPrepareService(opts Options) (*PrepareService, error) {
 			return randomHex(16)
 		}
 	}
-	psql := opts.Psql
-	if psql == nil {
-		psql = containerPsqlRunner{runtime: opts.Runtime}
+	commandRunner := opts.CommandRunner
+	if commandRunner == nil {
+		commandRunner = containerCommandRunner{runtime: opts.Runtime}
 	}
 	liquibase := opts.Liquibase
 	if liquibase == nil {
@@ -196,7 +196,7 @@ func NewPrepareService(opts Options) (*PrepareService, error) {
 		dbms:               opts.DBMS,
 		stateStoreRoot:     opts.StateStoreRoot,
 		config:             opts.Config,
-		psql:               psql,
+		commandRunner:      commandRunner,
 		liquibase:          liquibase,
 		containerLiquibase: opts.ContainerLiquibase,
 		version:            opts.Version,
@@ -979,10 +979,10 @@ func (m *PrepareService) hasPlanSignatureDrift(prepared preparedRequest, job que
 }
 
 func hasPsqlExecuteShapeDrift(prepared preparedRequest, taskRecords []queue.TaskRecord) bool {
-	if prepared.request.PrepareKind != "psql" {
+	if prepared.request.PrepareKind != "psql" && prepared.request.PrepareKind != "mongo" {
 		return false
 	}
-	expectedExecTasks := len(prepared.psqlSteps)
+	expectedExecTasks := len(prepared.commandSteps)
 	if expectedExecTasks == 0 {
 		expectedExecTasks = 1
 	}
@@ -1166,7 +1166,7 @@ func (m *PrepareService) prepareRequest(req Request) (preparedRequest, error) {
 		return preparedRequest{}, ValidationError{Code: "invalid_argument", Message: "prepare_kind is required"}
 	}
 	switch kind {
-	case "psql", "lb":
+	case "psql", "lb", "mongo":
 	default:
 		return preparedRequest{}, ValidationError{Code: "invalid_argument", Message: "unsupported prepare_kind", Details: kind}
 	}
@@ -1184,18 +1184,32 @@ func (m *PrepareService) prepareRequest(req Request) (preparedRequest, error) {
 	var prepared preparedRequest
 	switch kind {
 	case "psql":
-		psqlPrepared, err := preparePsqlArgs(req.PsqlArgs, req.Stdin)
+		commandPrepared, err := preparePsqlArgs(req.PsqlArgs, req.Stdin)
 		if err != nil {
 			return preparedRequest{}, err
 		}
 		prepared = preparedRequest{
 			request:        req,
-			normalizedArgs: psqlPrepared.normalizedArgs,
-			argsNormalized: psqlPrepared.argsNormalized,
-			filePaths:      psqlPrepared.filePaths,
-			psqlInputs:     psqlPrepared.inputs,
-			psqlSteps:      psqlPrepared.steps,
-			psqlWorkDir:    psqlPrepared.workDir,
+			normalizedArgs: commandPrepared.normalizedArgs,
+			argsNormalized: commandPrepared.argsNormalized,
+			filePaths:      commandPrepared.filePaths,
+			commandInputs:  commandPrepared.inputs,
+			commandSteps:   commandPrepared.steps,
+			commandWorkDir: commandPrepared.workDir,
+		}
+	case "mongo":
+		mongoPrepared, err := prepareMongoArgs(req.MongoshArgs, req.Stdin)
+		if err != nil {
+			return preparedRequest{}, err
+		}
+		prepared = preparedRequest{
+			request:        req,
+			normalizedArgs: mongoPrepared.normalizedArgs,
+			argsNormalized: mongoPrepared.argsNormalized,
+			filePaths:      mongoPrepared.filePaths,
+			commandInputs:  mongoPrepared.inputs,
+			commandSteps:   mongoPrepared.steps,
+			commandWorkDir: mongoPrepared.workDir,
 		}
 	case "lb":
 		if m.containerLiquibase != nil {
@@ -1242,8 +1256,8 @@ func usesContainerLiquibaseRunner(r liquibaseRunner) bool {
 
 func (c *jobCoordinator) buildPlan(ctx context.Context, jobID string, prepared preparedRequest) ([]PlanTask, string, *ErrorResponse) {
 	switch prepared.request.PrepareKind {
-	case "psql":
-		return c.buildPlanPsql(prepared)
+	case "psql", "mongo":
+		return c.buildPlanCommand(prepared)
 	case "lb":
 		return c.buildPlanLiquibase(ctx, jobID, prepared)
 	default:
@@ -1251,18 +1265,18 @@ func (c *jobCoordinator) buildPlan(ctx context.Context, jobID string, prepared p
 	}
 }
 
-func (c *jobCoordinator) buildPlanPsql(prepared preparedRequest) ([]PlanTask, string, *ErrorResponse) {
+func (c *jobCoordinator) buildPlanCommand(prepared preparedRequest) ([]PlanTask, string, *ErrorResponse) {
 	m := c.m
 	imageID := prepared.effectiveImageID()
 	if strings.TrimSpace(imageID) == "" {
 		return nil, "", errorResponse("internal_error", "resolved image id is required", "")
 	}
 
-	steps := prepared.psqlSteps
+	steps := prepared.commandSteps
 	if len(steps) == 0 {
-		steps = []psqlStep{{
+		steps = []commandStep{{
 			args:   append([]string{}, prepared.normalizedArgs...),
-			inputs: append([]psqlInput{}, prepared.psqlInputs...),
+			inputs: append([]commandInput{}, prepared.commandInputs...),
 			stdin:  prepared.request.Stdin,
 		}}
 	}
@@ -1289,11 +1303,11 @@ func (c *jobCoordinator) buildPlanPsql(prepared preparedRequest) ([]PlanTask, st
 	}
 	stateID := ""
 	for i, step := range steps {
-		digest, err := computePsqlContentDigest(step.inputs, prepared.psqlWorkDir)
+		digest, err := computeCommandContentDigest(step.inputs, prepared.commandWorkDir)
 		if err != nil {
-			return nil, "", errorResponse("invalid_argument", "cannot compute psql content hash", err.Error())
+			return nil, "", errorResponse("invalid_argument", "cannot compute "+prepared.request.PrepareKind+" content hash", err.Error())
 		}
-		taskHash := psqlTaskHash(prepared.request.PrepareKind, digest.hash, m.version)
+		taskHash := commandTaskHash(prepared.request.PrepareKind, digest.hash, m.version)
 		outputStateID, errResp := m.computeOutputStateID(inputKind, inputID, taskHash)
 		if errResp != nil {
 			return nil, "", errResp
@@ -1641,12 +1655,12 @@ func relativizeLiquibaseHostPath(value string, base string) string {
 }
 
 func (m *PrepareService) computeTaskHash(prepared preparedRequest) (string, *ErrorResponse) {
-	if prepared.request.PrepareKind == "psql" {
-		digest, err := computePsqlContentDigest(prepared.psqlInputs, prepared.psqlWorkDir)
+	if prepared.request.PrepareKind == "psql" || prepared.request.PrepareKind == "mongo" {
+		digest, err := computeCommandContentDigest(prepared.commandInputs, prepared.commandWorkDir)
 		if err != nil {
-			return "", errorResponse("invalid_argument", "cannot compute psql content hash", err.Error())
+			return "", errorResponse("invalid_argument", "cannot compute "+prepared.request.PrepareKind+" content hash", err.Error())
 		}
-		taskHash := psqlTaskHash(prepared.request.PrepareKind, digest.hash, m.version)
+		taskHash := commandTaskHash(prepared.request.PrepareKind, digest.hash, m.version)
 		if taskHash == "" {
 			return "", errorResponse("internal_error", "cannot compute task hash", "")
 		}
@@ -1665,11 +1679,11 @@ func (m *PrepareService) computeTaskHash(prepared preparedRequest) (string, *Err
 	return taskHash, nil
 }
 
-func psqlTaskHash(kind string, contentHash string, engineVersion string) string {
-	return psqlTaskHashWithSchema(kind, contentHash, engineVersion, psqlTaskHashSchema)
+func commandTaskHash(kind string, contentHash string, engineVersion string) string {
+	return psqlTaskHashWithSchema(kind, contentHash, engineVersion, commandTaskHashSchema)
 }
 
-const psqlTaskHashSchema = "psql-task-hash-v2"
+const commandTaskHashSchema = "psql-task-hash-v2"
 
 func psqlTaskHashWithSchema(kind string, contentHash string, engineVersion string, schema string) string {
 	hasher := newStateHasher()
@@ -2193,7 +2207,35 @@ func taskArgsSummary(task queue.TaskRecord, req *Request) string {
 	if summary := liquibaseTaskArgsSummary(task); summary != "" {
 		return summary
 	}
+	if summary := mongoshTaskArgsSummary(task.TaskID, req); summary != "" {
+		return summary
+	}
 	return psqlTaskArgsSummary(task.TaskID, req)
+}
+
+func mongoshTaskArgsSummary(taskID string, req *Request) string {
+	if req == nil || strings.TrimSpace(strings.ToLower(req.PrepareKind)) != "mongo" {
+		return ""
+	}
+	steps, err := buildMongoshSteps(req.MongoshArgs)
+	if err != nil {
+		return ""
+	}
+	step, err := commandStepForTask(steps, taskID)
+	if err != nil || len(step.inputs) == 0 {
+		return ""
+	}
+	input := step.inputs[0]
+	switch input.kind {
+	case "file":
+		return input.value
+	case "stdin":
+		return "--file -"
+	case "command":
+		return "--eval " + input.value
+	default:
+		return ""
+	}
 }
 
 func liquibaseTaskArgsSummary(task queue.TaskRecord) string {
@@ -2214,7 +2256,7 @@ func psqlTaskArgsSummary(taskID string, req *Request) string {
 	if err != nil {
 		return ""
 	}
-	step, err := psqlStepForTask(steps, taskID)
+	step, err := commandStepForTask(steps, taskID)
 	if err != nil || len(step.inputs) == 0 {
 		return ""
 	}
@@ -2583,6 +2625,13 @@ func (b *eventBus) notify(jobID string) {
 
 func buildDSN(host string, port int) string {
 	return fmt.Sprintf("postgres://sqlrs@%s:%d/postgres", host, port)
+}
+
+func buildResultDSN(imageID string, host string, port int) string {
+	if runtime.EngineFromImageID(imageID) == runtime.EngineMongo {
+		return fmt.Sprintf("mongodb://%s:%d/sqlrs", host, port)
+	}
+	return buildDSN(host, port)
 }
 
 func formatTime(value time.Time) *string {

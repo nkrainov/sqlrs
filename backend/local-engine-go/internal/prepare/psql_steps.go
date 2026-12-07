@@ -6,15 +6,15 @@ import (
 	"strings"
 )
 
-type psqlStep struct {
+type commandStep struct {
 	args   []string
-	inputs []psqlInput
+	inputs []commandInput
 	stdin  *string
 }
 
-func buildPsqlSteps(args []string, stdin *string) ([]psqlStep, error) {
+func buildPsqlSteps(args []string, stdin *string) ([]commandStep, error) {
 	shared := make([]string, 0, len(args))
-	steps := make([]psqlStep, 0, len(args))
+	steps := make([]commandStep, 0, len(args))
 
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
@@ -24,22 +24,22 @@ func buildPsqlSteps(args []string, stdin *string) ([]psqlStep, error) {
 				return nil, fmt.Errorf("missing value for command flag: %s", arg)
 			}
 			cmd := args[i+1]
-			steps = append(steps, psqlStep{
+			steps = append(steps, commandStep{
 				args:   append(append([]string{}, shared...), "-c", cmd),
-				inputs: []psqlInput{{kind: "command", value: cmd}},
+				inputs: []commandInput{{kind: "command", value: cmd}},
 			})
 			i++
 		case strings.HasPrefix(arg, "--command="):
 			cmd := strings.TrimPrefix(arg, "--command=")
-			steps = append(steps, psqlStep{
+			steps = append(steps, commandStep{
 				args:   append(append([]string{}, shared...), "-c", cmd),
-				inputs: []psqlInput{{kind: "command", value: cmd}},
+				inputs: []commandInput{{kind: "command", value: cmd}},
 			})
 		case strings.HasPrefix(arg, "-c") && len(arg) > 2:
 			cmd := arg[2:]
-			steps = append(steps, psqlStep{
+			steps = append(steps, commandStep{
 				args:   append(append([]string{}, shared...), "-c", cmd),
-				inputs: []psqlInput{{kind: "command", value: cmd}},
+				inputs: []commandInput{{kind: "command", value: cmd}},
 			})
 		case arg == "-f" || arg == "--file":
 			if i+1 >= len(args) {
@@ -74,54 +74,54 @@ func buildPsqlSteps(args []string, stdin *string) ([]psqlStep, error) {
 	}
 
 	if len(steps) == 0 {
-		return []psqlStep{{args: append([]string{}, shared...)}}, nil
+		return []commandStep{{args: append([]string{}, shared...)}}, nil
 	}
 	return steps, nil
 }
 
-func buildPsqlFileStep(shared []string, value string, stdin *string) (psqlStep, error) {
+func buildPsqlFileStep(shared []string, value string, stdin *string) (commandStep, error) {
 	if value == "-" {
 		if stdin == nil {
-			return psqlStep{}, fmt.Errorf("stdin is required when using -f -")
+			return commandStep{}, fmt.Errorf("stdin is required when using -f -")
 		}
-		return psqlStep{
+		return commandStep{
 			args:   append(append([]string{}, shared...), "-f", "-"),
-			inputs: []psqlInput{{kind: "stdin", value: *stdin}},
+			inputs: []commandInput{{kind: "stdin", value: *stdin}},
 			stdin:  stdin,
 		}, nil
 	}
 	if strings.TrimSpace(value) == "" {
-		return psqlStep{}, fmt.Errorf("file path is empty")
+		return commandStep{}, fmt.Errorf("file path is empty")
 	}
-	return psqlStep{
+	return commandStep{
 		args:   append(append([]string{}, shared...), "-f", value),
-		inputs: []psqlInput{{kind: "file", value: value}},
+		inputs: []commandInput{{kind: "file", value: value}},
 	}, nil
 }
 
-func psqlStepForTask(steps []psqlStep, taskID string) (psqlStep, error) {
+func commandStepForTask(steps []commandStep, taskID string) (commandStep, error) {
 	if len(steps) == 0 {
-		return psqlStep{}, fmt.Errorf("psql steps are required")
+		return commandStep{}, fmt.Errorf("psql steps are required")
 	}
 	index, err := executeTaskIndex(taskID)
 	if err != nil {
-		return psqlStep{}, err
+		return commandStep{}, err
 	}
 	if index < 0 || index >= len(steps) {
-		return psqlStep{}, fmt.Errorf("psql task index out of range: %d", index)
+		return commandStep{}, fmt.Errorf("psql task index out of range: %d", index)
 	}
 	return steps[index], nil
 }
 
-func psqlStepForPreparedTask(prepared preparedRequest, taskID string) (psqlStep, error) {
-	if len(prepared.psqlSteps) == 0 {
-		return psqlStep{
+func commandStepForPreparedTask(prepared preparedRequest, taskID string) (commandStep, error) {
+	if len(prepared.commandSteps) == 0 {
+		return commandStep{
 			args:   append([]string{}, prepared.normalizedArgs...),
-			inputs: append([]psqlInput{}, prepared.psqlInputs...),
+			inputs: append([]commandInput{}, prepared.commandInputs...),
 			stdin:  prepared.request.Stdin,
 		}, nil
 	}
-	return psqlStepForTask(prepared.psqlSteps, taskID)
+	return commandStepForTask(prepared.commandSteps, taskID)
 }
 
 func executeTaskIndex(taskID string) (int, error) {

@@ -20,7 +20,7 @@ import (
 	"github.com/sqlrs/engine-local/internal/store"
 )
 
-type PsqlRunRequest struct {
+type CommandRunRequest struct {
 	Secret  *instanceaccess.SecretBinding
 	Args    []string
 	Env     map[string]string
@@ -40,8 +40,8 @@ type LiquibaseRunRequest struct {
 	Network    string
 }
 
-type psqlRunner interface {
-	Run(ctx context.Context, instance engineRuntime.Instance, req PsqlRunRequest) (string, error)
+type commandRunner interface {
+	Run(ctx context.Context, instance engineRuntime.Instance, req CommandRunRequest) (string, error)
 }
 
 type liquibaseRunner interface {
@@ -53,7 +53,7 @@ var ifaceAddrs = func(iface net.Interface) ([]net.Addr, error) {
 	return iface.Addrs()
 }
 
-type containerPsqlRunner struct {
+type containerCommandRunner struct {
 	runtime engineRuntime.Runtime
 }
 
@@ -65,13 +65,13 @@ type containerRunner interface {
 	RunContainer(ctx context.Context, req engineRuntime.RunRequest) (string, error)
 }
 
-func (r containerPsqlRunner) Run(ctx context.Context, instance engineRuntime.Instance, req PsqlRunRequest) (string, error) {
+func (r containerCommandRunner) Run(ctx context.Context, instance engineRuntime.Instance, req CommandRunRequest) (string, error) {
 	if r.runtime == nil {
 		return "", fmt.Errorf("runtime is required")
 	}
 	return r.runtime.Exec(ctx, instance.ID, engineRuntime.ExecRequest{
 		Secret: req.Secret,
-		User:   "postgres",
+		User:   engineRuntime.ExecUserForInstance(instance),
 		Args:   req.Args,
 		Env:    req.Env,
 		Dir:    req.WorkDir,
@@ -196,18 +196,18 @@ func (e *taskExecutor) executeStateTask(ctx context.Context, jobID string, prepa
 	var contentLocker *contentLock
 	var rt *jobRuntime
 
-	if prepared.request.PrepareKind == "psql" {
-		step, err := psqlStepForPreparedTask(prepared, task.TaskID)
+	if prepared.request.PrepareKind == "psql" || prepared.request.PrepareKind == "mongo" {
+		step, err := commandStepForPreparedTask(prepared, task.TaskID)
 		if err != nil {
-			return "", errorResponse("internal_error", "cannot resolve psql step", err.Error())
+			return "", errorResponse("internal_error", "cannot resolve "+prepared.request.PrepareKind+" step", err.Error())
 		}
 		lock := &contentLock{files: map[string]*os.File{}}
-		digest, err := computePsqlContentDigestWithLock(step.inputs, prepared.psqlWorkDir, lock)
+		digest, err := computeCommandContentDigestWithLock(step.inputs, prepared.commandWorkDir, lock)
 		if err != nil {
 			_ = lock.Close()
-			return "", errorResponse("invalid_argument", "cannot compute psql content hash", err.Error())
+			return "", errorResponse("invalid_argument", "cannot compute "+prepared.request.PrepareKind+" content hash", err.Error())
 		}
-		taskHash = psqlTaskHash(prepared.request.PrepareKind, digest.hash, m.version)
+		taskHash = commandTaskHash(prepared.request.PrepareKind, digest.hash, m.version)
 		contentLocker = lock
 	}
 
@@ -359,7 +359,7 @@ func (e *taskExecutor) executeStateTask(ctx context.Context, jobID string, prepa
 			return errStateBuildFailed
 		}
 
-		m.appendLog(jobID, "pg_ctl: stop for snapshot")
+		m.appendLog(jobID, dbmsLogLabel(imageID)+": stop for snapshot")
 		if m.access != nil {
 			rt.mu.Lock()
 			defer rt.mu.Unlock()
@@ -368,10 +368,10 @@ func (e *taskExecutor) executeStateTask(ctx context.Context, jobID string, prepa
 				return errStateBuildFailed
 			}
 		}
-		pgCtx := engineRuntime.WithLogSink(ctx, func(line string) {
-			m.appendLog(jobID, "pg_ctl: "+line)
+		dbCtx := engineRuntime.WithLogSink(ctx, func(line string) {
+			m.appendLog(jobID, dbmsLogLabel(imageID)+": "+line)
 		})
-		if err := m.dbms.PrepareSnapshot(pgCtx, rt.instance); err != nil {
+		if err := m.dbms.PrepareSnapshot(dbCtx, rt.instance); err != nil {
 			if noSpaceResp := noSpaceErrorResponse("insufficient storage during snapshot", "snapshot", err); noSpaceResp != nil {
 				errResp = noSpaceResp
 			} else {
@@ -405,11 +405,11 @@ func (e *taskExecutor) executeStateTask(ctx context.Context, jobID string, prepa
 		}
 		m.appendLog(jobID, "snapshot: complete")
 		m.logInfoJob(jobID, "snapshot complete dir=%s", paths.stateDir)
-		m.appendLog(jobID, "pg_ctl: start after snapshot")
-		pgResumeCtx := engineRuntime.WithLogSink(ctx, func(line string) {
-			m.appendLog(jobID, "pg_ctl: "+line)
+		m.appendLog(jobID, dbmsLogLabel(imageID)+": start after snapshot")
+		dbResumeCtx := engineRuntime.WithLogSink(ctx, func(line string) {
+			m.appendLog(jobID, dbmsLogLabel(imageID)+": "+line)
 		})
-		if err := m.dbms.ResumeSnapshot(pgResumeCtx, rt.instance); err != nil {
+		if err := m.dbms.ResumeSnapshot(dbResumeCtx, rt.instance); err != nil {
 			if noSpaceResp := noSpaceErrorResponse("insufficient storage during snapshot", "snapshot", err); noSpaceResp != nil {
 				errResp = noSpaceResp
 			} else {
@@ -520,6 +520,8 @@ func (e *taskExecutor) executePrepareStep(ctx context.Context, jobID string, pre
 	switch prepared.request.PrepareKind {
 	case "psql":
 		return e.executePsqlStep(ctx, jobID, prepared, rt, task)
+	case "mongo":
+		return e.executeMongoStep(ctx, jobID, prepared, rt, task)
 	case "lb":
 		return e.executeLiquibaseStep(ctx, jobID, prepared, rt, task)
 	default:
@@ -542,7 +544,7 @@ func noSpaceFromErrorResponse(message string, phase string, errResp *ErrorRespon
 
 func (e *taskExecutor) executePsqlStep(ctx context.Context, jobID string, prepared preparedRequest, rt *jobRuntime, task taskState) *ErrorResponse {
 	m := e.m
-	step, err := psqlStepForPreparedTask(prepared, task.TaskID)
+	step, err := commandStepForPreparedTask(prepared, task.TaskID)
 	if err != nil {
 		return errorResponse("internal_error", "cannot resolve psql step", err.Error())
 	}
@@ -550,7 +552,7 @@ func (e *taskExecutor) executePsqlStep(ctx context.Context, jobID string, prepar
 	if err != nil {
 		return errorResponse("internal_error", "cannot prepare psql arguments", err.Error())
 	}
-	if m.psql == nil {
+	if m.commandRunner == nil {
 		return errorResponse("internal_error", "psql runner is required", "")
 	}
 	if rt.bootstrap != nil {
@@ -562,7 +564,7 @@ func (e *taskExecutor) executePsqlStep(ctx context.Context, jobID string, prepar
 		sinkCalled.Store(true)
 		m.appendLog(jobID, "psql: "+line)
 	})
-	output, err := m.psql.Run(psqlCtx, rt.instance, PsqlRunRequest{
+	output, err := m.commandRunner.Run(psqlCtx, rt.instance, CommandRunRequest{
 		Secret:  rt.bootstrap,
 		Args:    psqlArgs,
 		Env:     map[string]string{},
@@ -587,6 +589,62 @@ func (e *taskExecutor) executePsqlStep(ctx context.Context, jobID string, prepar
 			return noSpaceResp
 		}
 		return errorResponse("internal_error", "psql execution failed", details)
+	}
+	if ctx.Err() != nil {
+		return errorResponse("cancelled", "task cancelled", "")
+	}
+	return nil
+}
+
+func (e *taskExecutor) executeMongoStep(ctx context.Context, jobID string, prepared preparedRequest, rt *jobRuntime, task taskState) *ErrorResponse {
+	m := e.m
+	step, err := commandStepForPreparedTask(prepared, task.TaskID)
+	if err != nil {
+		return errorResponse("internal_error", "cannot resolve mongosh step", err.Error())
+	}
+	if m.commandRunner == nil {
+		return errorResponse("internal_error", "mongosh runner is required", "")
+	}
+	env := map[string]string{}
+	var mongoshArgs []string
+	var workdir string
+	if rt.bootstrap != nil {
+		mongoshArgs, workdir, err = buildMongoshManagedExecArgs(step.args, rt.scriptMount)
+		if err != nil {
+			return errorResponse("internal_error", "cannot prepare mongosh arguments", err.Error())
+		}
+		env[engineRuntime.ManagedMongoUserEnv] = rt.instance.Binding.Username
+	} else {
+		mongoshArgs, workdir, err = buildMongoshExecArgs(step.args, rt.scriptMount)
+		if err != nil {
+			return errorResponse("internal_error", "cannot prepare mongosh arguments", err.Error())
+		}
+	}
+	m.appendLog(jobID, "mongosh: start")
+	var sinkCalled atomic.Bool
+	mongoshCtx := engineRuntime.WithLogSink(ctx, func(line string) {
+		sinkCalled.Store(true)
+		m.appendLog(jobID, "mongosh: "+line)
+	})
+	output, err := m.commandRunner.Run(mongoshCtx, rt.instance, CommandRunRequest{
+		Secret:  rt.bootstrap,
+		Args:    mongoshArgs,
+		Env:     env,
+		Stdin:   step.stdin,
+		WorkDir: workdir,
+	})
+	if !sinkCalled.Load() && strings.TrimSpace(output) != "" {
+		m.appendLogLines(jobID, "mongosh", output)
+	}
+	if err != nil {
+		if ctx.Err() != nil {
+			return errorResponse("cancelled", "task cancelled", "")
+		}
+		details := strings.TrimSpace(err.Error())
+		if renderedOutput := strings.TrimSpace(output); renderedOutput != "" {
+			details += "\n" + renderedOutput
+		}
+		return errorResponse("internal_error", "mongosh execution failed", details)
 	}
 	if ctx.Err() != nil {
 		return errorResponse("cancelled", "task cancelled", "")
@@ -887,7 +945,7 @@ func (e *taskExecutor) createInstance(ctx context.Context, jobID string, prepare
 	}
 	m.appendLog(jobID, fmt.Sprintf("instance created %s", instanceID))
 	result := Result{
-		DSN:                   buildDSN(rt.instance.Host, rt.instance.Port),
+		DSN:                   buildResultDSN(imageID, rt.instance.Host, rt.instance.Port),
 		InstanceID:            instanceID,
 		StateID:               stateID,
 		ImageID:               imageID,
@@ -973,18 +1031,18 @@ func (e *taskExecutor) startRuntime(ctx context.Context, jobID string, prepared 
 			return nil, errorResponse("internal_error", "cannot resolve state paths", err.Error())
 		}
 		stateDir = paths.stateDir
-		if dirtyPath := postmasterPIDPath(paths.stateDir); dirtyPath != "" {
-			m.logInfoJob(jobID, "postmaster.pid present in state dir path=%s", dirtyPath)
-			return nil, errorResponse("internal_error", "state snapshot is dirty (postmaster.pid present)", dirtyPath)
+		if dirtyPath := stateDirtyLockPath(imageID, paths.stateDir); dirtyPath != "" {
+			m.logInfoJob(jobID, "%s present in state dir path=%s", engineDirtyLockName(imageID), dirtyPath)
+			return nil, errorResponse("internal_error", "state snapshot is dirty ("+engineDirtyLockName(imageID)+" present)", dirtyPath)
 		}
-		ok, err = hasPGVersion(paths.stateDir)
+		ok, err = stateReadyMarkerPresent(imageID, paths.stateDir)
 		if err != nil {
-			return nil, errorResponse("internal_error", "cannot inspect state PG_VERSION", err.Error())
+			return nil, errorResponse("internal_error", "cannot inspect state "+engineMarkerName(imageID), err.Error())
 		}
 		if !ok {
-			return nil, errorResponse("internal_error", "state snapshot missing PG_VERSION", paths.stateDir)
+			return nil, errorResponse("internal_error", "state snapshot missing "+engineMarkerName(imageID), paths.stateDir)
 		}
-		m.logInfoJob(jobID, "postmaster.pid not found in state dir=%s", paths.stateDir)
+		m.logInfoJob(jobID, "%s not found in state dir=%s", engineDirtyLockName(imageID), paths.stateDir)
 		srcDir = paths.stateDir
 	default:
 		return nil, errorResponse("internal_error", "unsupported task input", input.Kind)
@@ -1020,20 +1078,20 @@ func (e *taskExecutor) startRuntime(ctx context.Context, jobID string, prepared 
 		}
 		return nil, errorResponse("internal_error", "cannot clone state", err.Error())
 	}
-	if dirtyPath := postmasterPIDPath(clone.MountDir); dirtyPath != "" {
-		m.logInfoJob(jobID, "postmaster.pid present in runtime dir path=%s", dirtyPath)
-		return nil, errorResponse("internal_error", "runtime data dir is dirty (postmaster.pid present)", dirtyPath)
+	if dirtyPath := stateDirtyLockPath(imageID, clone.MountDir); dirtyPath != "" {
+		m.logInfoJob(jobID, "%s present in runtime dir path=%s", engineDirtyLockName(imageID), dirtyPath)
+		return nil, errorResponse("internal_error", "runtime data dir is dirty ("+engineDirtyLockName(imageID)+" present)", dirtyPath)
 	}
 	if input.Kind == "state" {
-		ok, err := hasPGVersion(clone.MountDir)
+		ok, err := stateReadyMarkerPresent(imageID, clone.MountDir)
 		if err != nil {
-			return nil, errorResponse("internal_error", "cannot inspect runtime PG_VERSION", err.Error())
+			return nil, errorResponse("internal_error", "cannot inspect runtime "+engineMarkerName(imageID), err.Error())
 		}
 		if !ok {
-			return nil, errorResponse("internal_error", "runtime data dir missing PG_VERSION", clone.MountDir)
+			return nil, errorResponse("internal_error", "runtime data dir missing "+engineMarkerName(imageID), clone.MountDir)
 		}
 	}
-	m.logInfoJob(jobID, "postmaster.pid not found in runtime dir=%s", clone.MountDir)
+	m.logInfoJob(jobID, "%s not found in runtime dir=%s", engineDirtyLockName(imageID), clone.MountDir)
 
 	rtScriptMount, err := scriptMountForFiles(prepared.filePaths)
 	if err != nil {
@@ -1067,7 +1125,7 @@ func (e *taskExecutor) startRuntime(ctx context.Context, jobID string, prepared 
 	}
 	m.appendLog(jobID, fmt.Sprintf("docker: container started %s", instance.ID))
 	m.logJob(jobID, "runtime started container=%s host=%s port=%d snapshot=%s", instance.ID, instance.Host, instance.Port, m.statefs.Kind())
-	m.appendLog(jobID, "docker: postgres ready")
+	m.appendLog(jobID, "docker: "+engineDatabaseName(imageID)+" ready")
 
 	return &jobRuntime{
 		instance:    instance,
@@ -1095,7 +1153,7 @@ func (s *snapshotOrchestrator) ensureBaseState(ctx context.Context, imageID stri
 		if initMarkerExists(baseDir) {
 			return nil
 		}
-		if ok, err := hasPGVersion(baseDir); ok {
+		if ok, err := stateReadyMarkerPresent(imageID, baseDir); ok {
 			return writeInitMarker(baseDir)
 		} else if err != nil {
 			return writeInitMarker(baseDir)
@@ -1183,6 +1241,65 @@ func postmasterPIDPath(stateDir string) string {
 	return ""
 }
 
+func stateDirtyLockPath(imageID string, dir string) string {
+	if engineRuntime.EngineFromImageID(imageID) == engineRuntime.EngineMongo {
+		return mongoLockPath(dir)
+	}
+	return postmasterPIDPath(dir)
+}
+
+func mongoLockPath(dir string) string {
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		return ""
+	}
+	path := filepath.Join(dir, "mongod.lock")
+	info, err := os.Stat(path)
+	if err != nil || info.Size() == 0 {
+		return ""
+	}
+	return path
+}
+
+func stateReadyMarkerPresent(imageID string, dir string) (bool, error) {
+	if isMongoImage(imageID) {
+		return engineRuntime.HasWiredTigerMarker(dir), nil
+	}
+	return hasPGVersion(dir)
+}
+
+func isMongoImage(imageID string) bool {
+	return engineRuntime.EngineFromImageID(imageID) == engineRuntime.EngineMongo
+}
+
+func engineDatabaseName(imageID string) string {
+	if isMongoImage(imageID) {
+		return "mongo"
+	}
+	return "postgres"
+}
+
+func dbmsLogLabel(imageID string) string {
+	if isMongoImage(imageID) {
+		return "mongod"
+	}
+	return "pg_ctl"
+}
+
+func engineMarkerName(imageID string) string {
+	if isMongoImage(imageID) {
+		return "WiredTiger.wt"
+	}
+	return "PG_VERSION"
+}
+
+func engineDirtyLockName(imageID string) string {
+	if isMongoImage(imageID) {
+		return "mongod.lock"
+	}
+	return "postmaster.pid"
+}
+
 func (s *snapshotOrchestrator) invalidateDirtyCachedState(ctx context.Context, jobID string, prepared preparedRequest, stateID string) (bool, *ErrorResponse) {
 	m := s.m
 	if strings.TrimSpace(stateID) == "" {
@@ -1203,8 +1320,8 @@ func (s *snapshotOrchestrator) invalidateDirtyCachedState(ctx context.Context, j
 	if err != nil {
 		return false, errorResponse("internal_error", "cannot resolve cached state paths", err.Error())
 	}
-	if dirtyPath := postmasterPIDPath(paths.stateDir); dirtyPath != "" {
-		m.logInfoJob(jobID, "cached state dirty state=%s path=%s", stateID, dirtyPath)
+	if dirtyPath := stateDirtyLockPath(imageID, paths.stateDir); dirtyPath != "" {
+		m.logInfoJob(jobID, "cached state dirty (%s) state=%s path=%s", engineDirtyLockName(imageID), stateID, dirtyPath)
 		if err := m.statefs.RemovePath(context.Background(), paths.stateDir); err != nil {
 			return false, errorResponse("internal_error", "cannot remove dirty cached state dir", err.Error())
 		}
@@ -1213,17 +1330,17 @@ func (s *snapshotOrchestrator) invalidateDirtyCachedState(ctx context.Context, j
 		}
 		return true, nil
 	}
-	ok, err = hasPGVersion(paths.stateDir)
+	ok, err = stateReadyMarkerPresent(imageID, paths.stateDir)
 	if err != nil {
-		return false, errorResponse("internal_error", "cannot inspect cached state PG_VERSION", err.Error())
+		return false, errorResponse("internal_error", "cannot inspect cached state "+engineMarkerName(imageID), err.Error())
 	}
 	if !ok {
-		m.logInfoJob(jobID, "cached state missing PG_VERSION state=%s dir=%s", stateID, paths.stateDir)
+		m.logInfoJob(jobID, "cached state missing %s state=%s dir=%s", engineMarkerName(imageID), stateID, paths.stateDir)
 		if err := m.statefs.RemovePath(context.Background(), paths.stateDir); err != nil {
-			return false, errorResponse("internal_error", "cannot remove cached state dir missing PG_VERSION", err.Error())
+			return false, errorResponse("internal_error", "cannot remove cached state dir missing "+engineMarkerName(imageID), err.Error())
 		}
 		if err := m.store.DeleteState(ctx, stateID); err != nil {
-			return false, errorResponse("internal_error", "cannot delete cached state missing PG_VERSION", err.Error())
+			return false, errorResponse("internal_error", "cannot delete cached state missing "+engineMarkerName(imageID), err.Error())
 		}
 		return true, nil
 	}

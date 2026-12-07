@@ -14,9 +14,9 @@ func TestPsqlTaskHashSchemaAffectsHash(t *testing.T) {
 }
 
 func TestPsqlTaskHashUsesCurrentSchemaConstant(t *testing.T) {
-	got := psqlTaskHash("psql", "content", "engine")
-	want := psqlTaskHashWithSchema("psql", "content", "engine", psqlTaskHashSchema)
+	got := commandTaskHash("psql", "content", "engine")
+	want := psqlTaskHashWithSchema("psql", "content", "engine", commandTaskHashSchema)
 	if got != want {
-		t.Fatalf("psqlTaskHash() = %q, want %q", got, want)
+		t.Fatalf("commandTaskHash() = %q, want %q", got, want)
 	}
 }

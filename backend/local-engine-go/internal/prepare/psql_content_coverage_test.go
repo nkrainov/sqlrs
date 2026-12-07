@@ -10,13 +10,13 @@ import (
 func TestComputePsqlContentDigestBranches(t *testing.T) {
 	dir := t.TempDir()
 	writeFile(t, filepath.Join(dir, "a.sql"), "select 1;")
-	digest, err := computePsqlContentDigest([]psqlInput{
+	digest, err := computeCommandContentDigest([]commandInput{
 		{kind: "command", value: "select 1;"},
 		{kind: "stdin", value: "select 2;"},
 		{kind: "file", value: filepath.Join(dir, "a.sql")},
 	}, dir)
 	if err != nil {
-		t.Fatalf("computePsqlContentDigest: %v", err)
+		t.Fatalf("computeCommandContentDigest: %v", err)
 	}
 	if digest.hash == "" {
 		t.Fatalf("expected hash")
@@ -25,13 +25,13 @@ func TestComputePsqlContentDigestBranches(t *testing.T) {
 		t.Fatalf("expected file paths")
 	}
 
-	if _, err := computePsqlContentDigest([]psqlInput{{kind: "unknown", value: "x"}}, dir); err == nil {
+	if _, err := computeCommandContentDigest([]commandInput{{kind: "unknown", value: "x"}}, dir); err == nil {
 		t.Fatalf("expected error for unsupported input kind")
 	}
 }
 
 func TestComputePsqlContentDigestCommandError(t *testing.T) {
-	if _, err := computePsqlContentDigest([]psqlInput{{kind: "command", value: `\i missing.sql`}}, ""); err == nil {
+	if _, err := computeCommandContentDigest([]commandInput{{kind: "command", value: `\i missing.sql`}}, ""); err == nil {
 		t.Fatalf("expected error for invalid include")
 	}
 }

@@ -40,6 +40,20 @@ func (m *Manager) execManaged(ctx context.Context, entry store.InstanceEntry, ru
 			}
 		}
 		var err error
+		if len(resolved) > 0 && resolved[0] == "mongosh" {
+			resolved, err = buildMongoshManagedArgs(resolved)
+			if err != nil {
+				return instanceaccess.ErrInvalid
+			}
+			output, err = m.runtime.Exec(ctx, runtimeID, engineRuntime.ExecRequest{
+				User:   engineRuntime.ExecUserForInstance(engineRuntime.Instance{ImageID: entry.ImageID}),
+				Args:   resolved,
+				Env:    map[string]string{engineRuntime.ManagedMongoUserEnv: binding.Username},
+				Stdin:  stdin,
+				Secret: &ref,
+			})
+			return err
+		}
 		output, err = m.runtime.Exec(ctx, runtimeID, engineRuntime.ExecRequest{User: "postgres", Args: resolved, Stdin: stdin, Secret: &ref})
 		return err
 	})

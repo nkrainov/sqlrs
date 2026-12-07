@@ -78,11 +78,11 @@ func (f *fakeContainerRuntime) RunContainer(ctx context.Context, req engineRunti
 
 func TestContainerRunners(t *testing.T) {
 	instance := engineRuntime.Instance{ID: "container-1"}
-	if _, err := (containerPsqlRunner{}).Run(context.Background(), instance, PsqlRunRequest{}); err == nil {
+	if _, err := (containerCommandRunner{}).Run(context.Background(), instance, CommandRunRequest{}); err == nil {
 		t.Fatalf("expected runtime error")
 	}
 	rt := &fakeRuntime{execErr: errors.New("boom")}
-	if _, err := (containerPsqlRunner{runtime: rt}).Run(context.Background(), instance, PsqlRunRequest{Args: []string{"-c", "select 1"}}); err == nil {
+	if _, err := (containerCommandRunner{runtime: rt}).Run(context.Background(), instance, CommandRunRequest{Args: []string{"-c", "select 1"}}); err == nil {
 		t.Fatalf("expected exec error")
 	}
 
@@ -352,25 +352,25 @@ func TestExecutePrepareStepUnsupported(t *testing.T) {
 }
 
 func TestExecutePsqlStepErrors(t *testing.T) {
-	mgr := newManagerWithDeps(t, &fakeStore{}, newQueueStore(t), &testDeps{psql: &fakePsqlRunner{}})
+	mgr := newManagerWithDeps(t, &fakeStore{}, newQueueStore(t), &testDeps{commandRunner: &fakePsqlRunner{}})
 	prepared := preparedRequest{normalizedArgs: []string{"-f"}}
 	rt := &jobRuntime{scriptMount: &scriptMount{HostRoot: t.TempDir(), ContainerRoot: containerScriptsRoot}}
 	if errResp := mgr.executePsqlStep(context.Background(), "job-1", prepared, rt, taskState{}); errResp == nil {
 		t.Fatalf("expected args error")
 	}
-	mgr.psql = nil
+	mgr.commandRunner = nil
 	prepared = preparedRequest{normalizedArgs: []string{"-c", "select 1"}}
 	rt = &jobRuntime{}
 	if errResp := mgr.executePsqlStep(context.Background(), "job-1", prepared, rt, taskState{}); errResp == nil {
 		t.Fatalf("expected missing psql runner error")
 	}
-	mgr.psql = &fakePsqlRunner{output: " ", err: errors.New("boom")}
+	mgr.commandRunner = &fakePsqlRunner{output: " ", err: errors.New("boom")}
 	if errResp := mgr.executePsqlStep(context.Background(), "job-1", prepared, rt, taskState{}); errResp == nil {
 		t.Fatalf("expected execution error")
 	}
 	cancelCtx, cancel := context.WithCancel(context.Background())
 	cancel()
-	mgr.psql = &fakePsqlRunner{}
+	mgr.commandRunner = &fakePsqlRunner{}
 	if errResp := mgr.executePsqlStep(cancelCtx, "job-1", prepared, rt, taskState{}); errResp == nil {
 		t.Fatalf("expected cancelled error")
 	}
@@ -419,7 +419,7 @@ func TestEnsureBaseStateEmptyBaseDir(t *testing.T) {
 
 func TestExecutePsqlStepOutputDetails(t *testing.T) {
 	psql := &fakePsqlRunner{output: "details", err: errors.New("boom")}
-	mgr := newManagerWithDeps(t, &fakeStore{}, newQueueStore(t), &testDeps{psql: psql})
+	mgr := newManagerWithDeps(t, &fakeStore{}, newQueueStore(t), &testDeps{commandRunner: psql})
 	prepared := preparedRequest{normalizedArgs: []string{"-c", "select 1"}}
 	rt := &jobRuntime{}
 	errResp := mgr.executePsqlStep(context.Background(), "job-1", prepared, rt, taskState{})
@@ -439,7 +439,7 @@ func TestWithStateBuildLockContextCancel(t *testing.T) {
 
 func TestExecutePsqlStepContextCancelAfterRun(t *testing.T) {
 	psql := &fakePsqlRunner{}
-	mgr := newManagerWithDeps(t, &fakeStore{}, newQueueStore(t), &testDeps{psql: psql})
+	mgr := newManagerWithDeps(t, &fakeStore{}, newQueueStore(t), &testDeps{commandRunner: psql})
 	prepared := preparedRequest{normalizedArgs: []string{"-c", "select 1"}}
 	rt := &jobRuntime{}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -458,7 +458,7 @@ func TestWriteStateBuildMarkerSuccess(t *testing.T) {
 
 func TestExecutePsqlStepOutputFallback(t *testing.T) {
 	psql := &fakePsqlRunner{output: "", err: errors.New("boom")}
-	mgr := newManagerWithDeps(t, &fakeStore{}, newQueueStore(t), &testDeps{psql: psql})
+	mgr := newManagerWithDeps(t, &fakeStore{}, newQueueStore(t), &testDeps{commandRunner: psql})
 	prepared := preparedRequest{normalizedArgs: []string{"-c", "select 1"}}
 	rt := &jobRuntime{}
 	errResp := mgr.executePsqlStep(context.Background(), "job-1", prepared, rt, taskState{})
@@ -499,7 +499,7 @@ func TestEnsureBaseStateInitBaseError(t *testing.T) {
 
 func TestExecutePsqlStepRunsAndLogs(t *testing.T) {
 	psql := &fakePsqlRunner{output: "ok"}
-	mgr := newManagerWithDeps(t, &fakeStore{}, newQueueStore(t), &testDeps{psql: psql})
+	mgr := newManagerWithDeps(t, &fakeStore{}, newQueueStore(t), &testDeps{commandRunner: psql})
 	prepared := preparedRequest{normalizedArgs: []string{"-c", "select 1"}}
 	rt := &jobRuntime{}
 	if errResp := mgr.executePsqlStep(context.Background(), "job-1", prepared, rt, taskState{}); errResp != nil {
@@ -611,7 +611,7 @@ func TestExecuteLiquibaseStepSearchPathError(t *testing.T) {
 
 func TestExecutePsqlStepOutputLines(t *testing.T) {
 	psql := &fakePsqlRunner{output: "line1\nline2"}
-	mgr := newManagerWithDeps(t, &fakeStore{}, newQueueStore(t), &testDeps{psql: psql})
+	mgr := newManagerWithDeps(t, &fakeStore{}, newQueueStore(t), &testDeps{commandRunner: psql})
 	prepared := preparedRequest{normalizedArgs: []string{"-c", "select 1"}}
 	rt := &jobRuntime{}
 	if errResp := mgr.executePsqlStep(context.Background(), "job-1", prepared, rt, taskState{}); errResp != nil {

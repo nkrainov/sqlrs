@@ -4,26 +4,26 @@ import "testing"
 
 func psqlOutputStateID(t *testing.T, mgr *PrepareService, prepared preparedRequest, input TaskInput) string {
 	t.Helper()
-	digest, err := computePsqlContentDigest(prepared.psqlInputs, prepared.psqlWorkDir)
+	digest, err := computeCommandContentDigest(prepared.commandInputs, prepared.commandWorkDir)
 	if err != nil {
-		t.Fatalf("computePsqlContentDigest: %v", err)
+		t.Fatalf("computeCommandContentDigest: %v", err)
 	}
-	taskHash := psqlTaskHash(prepared.request.PrepareKind, digest.hash, mgr.version)
+	taskHash := commandTaskHash(prepared.request.PrepareKind, digest.hash, mgr.version)
 	outputID, _ := mgr.computeOutputStateID(input.Kind, input.ID, taskHash)
 	return outputID
 }
 
 func psqlOutputStateIDForStep(t *testing.T, mgr *PrepareService, prepared preparedRequest, input TaskInput, taskID string) string {
 	t.Helper()
-	step, err := psqlStepForTask(prepared.psqlSteps, taskID)
+	step, err := commandStepForTask(prepared.commandSteps, taskID)
 	if err != nil {
-		t.Fatalf("psqlStepForTask: %v", err)
+		t.Fatalf("commandStepForTask: %v", err)
 	}
-	digest, err := computePsqlContentDigest(step.inputs, prepared.psqlWorkDir)
+	digest, err := computeCommandContentDigest(step.inputs, prepared.commandWorkDir)
 	if err != nil {
-		t.Fatalf("computePsqlContentDigest: %v", err)
+		t.Fatalf("computeCommandContentDigest: %v", err)
 	}
-	taskHash := psqlTaskHash(prepared.request.PrepareKind, digest.hash, mgr.version)
+	taskHash := commandTaskHash(prepared.request.PrepareKind, digest.hash, mgr.version)
 	outputID, _ := mgr.computeOutputStateID(input.Kind, input.ID, taskHash)
 	return outputID
 }

@@ -17,8 +17,8 @@ func TestHasPsqlExecuteShapeDriftCoverage(t *testing.T) {
 	}
 
 	prepared := preparedRequest{
-		request:   Request{PrepareKind: "psql"},
-		psqlSteps: []psqlStep{{}, {}},
+		request:      Request{PrepareKind: "psql"},
+		commandSteps: []commandStep{{}, {}},
 	}
 
 	if !hasPsqlExecuteShapeDrift(prepared, []queue.TaskRecord{{TaskID: "execute-0", Type: "state_execute"}}) {
@@ -77,7 +77,7 @@ func TestHasPlanSignatureDriftPsqlMatchAndMismatch(t *testing.T) {
 	prepared := preparedRequest{
 		request:         Request{PrepareKind: "psql"},
 		resolvedImageID: "image-1@sha256:resolved",
-		psqlInputs:      []psqlInput{{kind: "command", value: "select 1"}},
+		commandInputs:   []commandInput{{kind: "command", value: "select 1"}},
 	}
 
 	signature, errResp := mgr.computeJobSignature(prepared)

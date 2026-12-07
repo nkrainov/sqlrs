@@ -215,7 +215,33 @@ func (m *PrepareService) managedConnection(ctx context.Context, rt *jobRuntime) 
 	return dbms.ManagedConnection{Binding: rt.instance.Binding, Host: rt.instance.Host, Port: uint16(rt.instance.Port), Password: secret.Password}, nil
 }
 
+func (m *PrepareService) managedMongoConnection(ctx context.Context, rt *jobRuntime) (dbms.ManagedMongoConnection, error) {
+	_, secret, err := m.access.Bootstrap(ctx, rt.instance.Binding.IdentityBinding, false)
+	if err != nil {
+		return dbms.ManagedMongoConnection{}, err
+	}
+	return dbms.ManagedMongoConnection{Binding: rt.instance.Binding, Host: rt.instance.Host, Port: uint16(rt.instance.Port), Password: secret.Password}, nil
+}
+
+func isMongoRuntime(rt *jobRuntime) bool {
+	return rt.instance.Binding.EngineKind == managedidentity.EngineMongo
+}
+
 func (m *PrepareService) verifyManagedRuntime(ctx context.Context, rt *jobRuntime) error {
+	if isMongoRuntime(rt) {
+		connection, err := m.managedMongoConnection(ctx, rt)
+		if err != nil {
+			return err
+		}
+		proof, err := dbms.VerifyManagedAccessMongo(ctx, connection)
+		if err != nil {
+			return err
+		}
+		if proof.Binding != rt.instance.Binding {
+			return instanceaccess.ErrConflict
+		}
+		return nil
+	}
 	connection, err := m.managedConnection(ctx, rt)
 	if err != nil {
 		return err
@@ -294,13 +320,24 @@ func (e *taskExecutor) createManagedInstance(ctx context.Context, jobID string, 
 		}
 		runner.setRuntime(rt)
 	}
-	connection, err := m.managedConnection(ctx, rt)
+	postgresConnection, err := m.managedConnection(ctx, rt)
 	if err != nil {
 		return fail(err)
 	}
 	var dsn string
 	err = m.access.Activate(ctx, instanceID, rt.instance.Binding, func(secret instanceaccess.Secret) error {
-		if err := dbms.EnsureManagedPassword(ctx, connection, secret.Password); err != nil {
+		if isMongoRuntime(rt) {
+			mongoConnection, err := m.managedMongoConnection(ctx, rt)
+			if err != nil {
+				return err
+			}
+			if err := dbms.EnsureManagedPasswordMongo(ctx, mongoConnection, secret.Password); err != nil {
+				return err
+			}
+			dsn = managedMongoDSN(rt.instance, secret.Password)
+			return nil
+		}
+		if err := dbms.EnsureManagedPassword(ctx, postgresConnection, secret.Password); err != nil {
 			return err
 		}
 		dsn = managedDSN(rt.instance, secret.Password)
@@ -317,6 +354,10 @@ func (e *taskExecutor) createManagedInstance(ctx context.Context, jobID string, 
 
 func managedDSN(instance engineRuntime.Instance, password string) string {
 	return (&url.URL{Scheme: "postgres", User: url.UserPassword(instance.Binding.Username, password), Host: net.JoinHostPort(instance.Host, strconv.Itoa(instance.Port)), Path: "/postgres"}).String()
+}
+
+func managedMongoDSN(instance engineRuntime.Instance, password string) string {
+	return (&url.URL{Scheme: "mongodb", User: url.UserPassword(instance.Binding.Username, password), Host: net.JoinHostPort(instance.Host, strconv.Itoa(instance.Port)), Path: "/sqlrs", RawQuery: "authSource=admin"}).String()
 }
 
 // hydrateManagedResult is called only from authorized result reads. Persisted
@@ -339,6 +380,10 @@ func (m *PrepareService) hydrateManagedResult(ctx context.Context, result *Resul
 	secret, err := m.access.Resolve(ctx, result.InstanceID, binding.RuntimeBinding)
 	if err != nil {
 		return err
+	}
+	if binding.EngineKind == managedidentity.EngineMongo {
+		result.DSN = managedMongoDSN(instance, secret.Password)
+		return nil
 	}
 	result.DSN = managedDSN(instance, secret.Password)
 	return nil

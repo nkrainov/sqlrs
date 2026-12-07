@@ -74,7 +74,7 @@ func TestExecuteStateTaskMapsSnapshotNoSpaceToCapacityError(t *testing.T) {
 
 func TestExecutePsqlStepMapsNoSpaceOutputToCapacityError(t *testing.T) {
 	mgr := newManagerWithDeps(t, &fakeStore{}, newQueueStore(t), &testDeps{
-		psql: &fakePsqlRunner{
+		commandRunner: &fakePsqlRunner{
 			output: "could not extend file: No space left on device",
 			err:    errors.New("exit status 1"),
 		},

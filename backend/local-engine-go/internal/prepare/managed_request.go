@@ -6,9 +6,17 @@ import (
 
 	"github.com/sqlrs/engine-local/internal/managedidentity"
 	"github.com/sqlrs/engine-local/internal/prepare/queue"
+	"github.com/sqlrs/engine-local/internal/runtime"
 	"github.com/sqlrs/engine-local/internal/statefs"
 	"github.com/sqlrs/engine-local/internal/store"
 )
+
+func managedEngineKind(image string) string {
+	if runtime.EngineFromImageID(image) == runtime.EngineMongo {
+		return managedidentity.EngineMongo
+	}
+	return managedidentity.EnginePostgres
+}
 
 // managedImageDigest uses the immutable image component shared by the lineage
 // selector and cache validation. Repository spelling is not part of identity;
@@ -29,15 +37,16 @@ func (m *PrepareService) bindManagedRequest(ctx context.Context, prepared *prepa
 	if m.identity == nil || prepared == nil {
 		return managedidentity.ErrUnavailable
 	}
+	engine := managedEngineKind(prepared.effectiveImageID())
 	image := managedImageDigest(prepared.effectiveImageID())
 	var selected managedidentity.BaseSelection
 	var err error
 	if job != nil {
-		selected, err = m.identity.RestoreStored(ctx, image, job.LineageRef, job.IdentityDigest)
+		selected, err = m.identity.RestoreStoredFor(ctx, engine, image, job.LineageRef, job.IdentityDigest)
 	} else if prepared.managed.IdentityDigest != "" {
-		selected, err = m.identity.RestoreBase(ctx, image, prepared.managed.IdentityBinding)
+		selected, err = m.identity.RestoreBaseFor(ctx, engine, image, prepared.managed.IdentityBinding)
 	} else {
-		selected, err = m.identity.ResolveBase(ctx, image)
+		selected, err = m.identity.ResolveBaseFor(ctx, engine, image)
 	}
 	if err != nil {
 		return err

@@ -27,22 +27,22 @@ func TestBuildPsqlStepsSplitsCommandsAndFiles(t *testing.T) {
 			t.Fatalf("step %d missing shared args: %+v", i, step.args)
 		}
 	}
-	if steps[0].inputs[0] != (psqlInput{kind: "command", value: "select 1"}) {
+	if steps[0].inputs[0] != (commandInput{kind: "command", value: "select 1"}) {
 		t.Fatalf("unexpected command step: %+v", steps[0])
 	}
-	if steps[1].inputs[0] != (psqlInput{kind: "command", value: "select 2"}) {
+	if steps[1].inputs[0] != (commandInput{kind: "command", value: "select 2"}) {
 		t.Fatalf("unexpected command= step: %+v", steps[1])
 	}
-	if steps[2].inputs[0] != (psqlInput{kind: "command", value: "select 3"}) {
+	if steps[2].inputs[0] != (commandInput{kind: "command", value: "select 3"}) {
 		t.Fatalf("unexpected compact command step: %+v", steps[2])
 	}
-	if steps[3].inputs[0] != (psqlInput{kind: "file", value: "schema.sql"}) {
+	if steps[3].inputs[0] != (commandInput{kind: "file", value: "schema.sql"}) {
 		t.Fatalf("unexpected file step: %+v", steps[3])
 	}
-	if steps[4].inputs[0] != (psqlInput{kind: "file", value: "seed.sql"}) {
+	if steps[4].inputs[0] != (commandInput{kind: "file", value: "seed.sql"}) {
 		t.Fatalf("unexpected file= step: %+v", steps[4])
 	}
-	if steps[5].inputs[0] != (psqlInput{kind: "stdin", value: stdin}) || steps[5].stdin == nil || *steps[5].stdin != stdin {
+	if steps[5].inputs[0] != (commandInput{kind: "stdin", value: stdin}) || steps[5].stdin == nil || *steps[5].stdin != stdin {
 		t.Fatalf("unexpected stdin step: %+v", steps[5])
 	}
 }
@@ -86,28 +86,28 @@ func TestBuildPsqlStepsAndFileStepErrors(t *testing.T) {
 }
 
 func TestPsqlStepSelectionAndTaskIndex(t *testing.T) {
-	steps := []psqlStep{{args: []string{"-c", "select 1"}}, {args: []string{"-c", "select 2"}}}
+	steps := []commandStep{{args: []string{"-c", "select 1"}}, {args: []string{"-c", "select 2"}}}
 
-	step, err := psqlStepForTask(steps, "")
+	step, err := commandStepForTask(steps, "")
 	if err != nil {
-		t.Fatalf("psqlStepForTask blank id: %v", err)
+		t.Fatalf("commandStepForTask blank id: %v", err)
 	}
 	if step.args[1] != "select 1" {
 		t.Fatalf("expected first step, got %+v", step)
 	}
 
-	step, err = psqlStepForTask(steps, "execute-1")
+	step, err = commandStepForTask(steps, "execute-1")
 	if err != nil {
-		t.Fatalf("psqlStepForTask indexed: %v", err)
+		t.Fatalf("commandStepForTask indexed: %v", err)
 	}
 	if step.args[1] != "select 2" {
 		t.Fatalf("expected second step, got %+v", step)
 	}
 
-	if _, err := psqlStepForTask(nil, ""); err == nil || !strings.Contains(err.Error(), "psql steps are required") {
+	if _, err := commandStepForTask(nil, ""); err == nil || !strings.Contains(err.Error(), "psql steps are required") {
 		t.Fatalf("expected empty steps error, got %v", err)
 	}
-	if _, err := psqlStepForTask(steps, "execute-3"); err == nil || !strings.Contains(err.Error(), "out of range") {
+	if _, err := commandStepForTask(steps, "execute-3"); err == nil || !strings.Contains(err.Error(), "out of range") {
 		t.Fatalf("expected range error, got %v", err)
 	}
 	for _, taskID := range []string{"task-1", "execute-", "execute--1", "execute-nope"} {
@@ -122,24 +122,24 @@ func TestPsqlStepForPreparedTaskUsesPreparedFallbackAndDelegation(t *testing.T) 
 	prepared := preparedRequest{
 		request:        Request{Stdin: &stdin},
 		normalizedArgs: []string{"-v", "ON_ERROR_STOP=1"},
-		psqlInputs:     []psqlInput{{kind: "command", value: "select 1"}},
+		commandInputs:  []commandInput{{kind: "command", value: "select 1"}},
 	}
 
-	step, err := psqlStepForPreparedTask(prepared, "")
+	step, err := commandStepForPreparedTask(prepared, "")
 	if err != nil {
-		t.Fatalf("psqlStepForPreparedTask fallback: %v", err)
+		t.Fatalf("commandStepForPreparedTask fallback: %v", err)
 	}
 	if strings.Join(step.args, " ") != "-v ON_ERROR_STOP=1" {
 		t.Fatalf("unexpected fallback args: %+v", step.args)
 	}
-	if len(step.inputs) != 1 || step.inputs[0] != (psqlInput{kind: "command", value: "select 1"}) || step.stdin != &stdin {
+	if len(step.inputs) != 1 || step.inputs[0] != (commandInput{kind: "command", value: "select 1"}) || step.stdin != &stdin {
 		t.Fatalf("unexpected fallback step: %+v", step)
 	}
 
-	prepared.psqlSteps = []psqlStep{{args: []string{"-c", "select 1"}}, {args: []string{"-c", "select 2"}}}
-	step, err = psqlStepForPreparedTask(prepared, "execute-1")
+	prepared.commandSteps = []commandStep{{args: []string{"-c", "select 1"}}, {args: []string{"-c", "select 2"}}}
+	step, err = commandStepForPreparedTask(prepared, "execute-1")
 	if err != nil {
-		t.Fatalf("psqlStepForPreparedTask delegated: %v", err)
+		t.Fatalf("commandStepForPreparedTask delegated: %v", err)
 	}
 	if step.args[1] != "select 2" {
 		t.Fatalf("unexpected delegated step: %+v", step)

@@ -111,7 +111,7 @@ func TestManagedPreparePostgres17(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	owner, err := managedidentity.NewOwner(identities, format.DomainRef, strings.Repeat("b", 64))
+	owner, err := managedidentity.NewEngineOwner(identities, format.DomainRef, map[string]string{managedidentity.EnginePostgres: strings.Repeat("b", 64)})
 	if err != nil {
 		t.Fatal(err)
 	}

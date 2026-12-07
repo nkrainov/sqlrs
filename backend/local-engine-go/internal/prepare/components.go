@@ -6,7 +6,7 @@ type jobCoordinatorAPI interface {
 	runJob(prepared preparedRequest, jobID string)
 	loadOrPlanTasks(ctx context.Context, jobID string, prepared preparedRequest) ([]taskState, string, *ErrorResponse)
 	buildPlan(ctx context.Context, jobID string, prepared preparedRequest) ([]PlanTask, string, *ErrorResponse)
-	buildPlanPsql(prepared preparedRequest) ([]PlanTask, string, *ErrorResponse)
+	buildPlanCommand(prepared preparedRequest) ([]PlanTask, string, *ErrorResponse)
 	buildPlanLiquibase(ctx context.Context, jobID string, prepared preparedRequest) ([]PlanTask, string, *ErrorResponse)
 	planLiquibaseChangesets(ctx context.Context, jobID string, prepared preparedRequest) ([]LiquibaseChangeset, *ErrorResponse)
 }
@@ -53,8 +53,8 @@ func (m *PrepareService) buildPlan(ctx context.Context, jobID string, prepared p
 	return m.coordinator.buildPlan(ctx, jobID, prepared)
 }
 
-func (m *PrepareService) buildPlanPsql(prepared preparedRequest) ([]PlanTask, string, *ErrorResponse) {
-	return m.coordinator.buildPlanPsql(prepared)
+func (m *PrepareService) buildPlanCommand(prepared preparedRequest) ([]PlanTask, string, *ErrorResponse) {
+	return m.coordinator.buildPlanCommand(prepared)
 }
 
 func (m *PrepareService) buildPlanLiquibase(ctx context.Context, jobID string, prepared preparedRequest) ([]PlanTask, string, *ErrorResponse) {

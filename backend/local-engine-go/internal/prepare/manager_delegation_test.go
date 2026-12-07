@@ -9,7 +9,7 @@ type coordinatorSpy struct {
 	runJobCalled                  bool
 	loadOrPlanTasksCalled         bool
 	buildPlanCalled               bool
-	buildPlanPsqlCalled           bool
+	buildPlanCommandCalled        bool
 	buildPlanLiquibaseCalled      bool
 	planLiquibaseChangesetsCalled bool
 }
@@ -28,8 +28,8 @@ func (s *coordinatorSpy) buildPlan(ctx context.Context, jobID string, prepared p
 	return nil, "state-2", nil
 }
 
-func (s *coordinatorSpy) buildPlanPsql(prepared preparedRequest) ([]PlanTask, string, *ErrorResponse) {
-	s.buildPlanPsqlCalled = true
+func (s *coordinatorSpy) buildPlanCommand(prepared preparedRequest) ([]PlanTask, string, *ErrorResponse) {
+	s.buildPlanCommandCalled = true
 	return nil, "state-3", nil
 }
 
@@ -130,11 +130,11 @@ func TestManagerDelegatesToCoordinator(t *testing.T) {
 	if !coordinator.buildPlanCalled {
 		t.Fatalf("expected buildPlan delegation")
 	}
-	if _, _, errResp := mgr.buildPlanPsql(preparedRequest{}); errResp != nil {
-		t.Fatalf("unexpected buildPlanPsql error: %+v", errResp)
+	if _, _, errResp := mgr.buildPlanCommand(preparedRequest{}); errResp != nil {
+		t.Fatalf("unexpected buildPlanCommand error: %+v", errResp)
 	}
-	if !coordinator.buildPlanPsqlCalled {
-		t.Fatalf("expected buildPlanPsql delegation")
+	if !coordinator.buildPlanCommandCalled {
+		t.Fatalf("expected buildPlanCommand delegation")
 	}
 	if _, _, errResp := mgr.buildPlanLiquibase(context.Background(), "job-1", preparedRequest{}); errResp != nil {
 		t.Fatalf("unexpected buildPlanLiquibase error: %+v", errResp)

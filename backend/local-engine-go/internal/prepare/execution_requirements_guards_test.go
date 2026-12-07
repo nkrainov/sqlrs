@@ -63,7 +63,7 @@ func TestExecuteStateTaskRejectsUnreadablePsqlInputs(t *testing.T) {
 			PrepareKind: "psql",
 			ImageID:     "image-1",
 		},
-		psqlInputs: []psqlInput{
+		commandInputs: []commandInput{
 			{kind: "file", value: missing},
 		},
 	}

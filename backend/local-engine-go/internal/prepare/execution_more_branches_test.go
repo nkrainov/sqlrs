@@ -15,7 +15,7 @@ import (
 
 type cancelOnContextPsqlRunner struct{}
 
-func (cancelOnContextPsqlRunner) Run(ctx context.Context, instance engineRuntime.Instance, req PsqlRunRequest) (string, error) {
+func (cancelOnContextPsqlRunner) Run(ctx context.Context, instance engineRuntime.Instance, req CommandRunRequest) (string, error) {
 	<-ctx.Done()
 	return "", errors.New("psql failed after cancel")
 }
@@ -430,7 +430,7 @@ func TestStartRuntimeReturnsInspectRuntimePGVersionError(t *testing.T) {
 
 func TestExecutePsqlStepReturnsCancelledWhenRunFailsAfterCancel(t *testing.T) {
 	mgr := newManagerWithDeps(t, &fakeStore{}, newQueueStore(t), &testDeps{
-		psql: &cancelOnContextPsqlRunner{},
+		commandRunner: &cancelOnContextPsqlRunner{},
 	})
 	rt := &jobRuntime{instance: engineRuntime.Instance{ID: "container-1"}}
 	prepared := preparedRequest{

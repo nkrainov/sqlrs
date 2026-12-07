@@ -68,7 +68,7 @@ func TestBuildPlanPsqlCreatesStateChainPerInput(t *testing.T) {
 func TestSubmitPsqlExecutesEachInputAsSeparateStep(t *testing.T) {
 	store := &fakeStore{}
 	psql := &fakePsqlRunner{}
-	mgr := newManagerWithDeps(t, store, newQueueStore(t), &testDeps{psql: psql})
+	mgr := newManagerWithDeps(t, store, newQueueStore(t), &testDeps{commandRunner: psql})
 
 	if _, err := mgr.Submit(context.Background(), Request{
 		PrepareKind: "psql",

@@ -25,7 +25,7 @@ func TestNewManagerDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewManager: %v", err)
 	}
-	if mgr.psql == nil || mgr.liquibase == nil || mgr.now == nil || mgr.idGen == nil || mgr.validateStore == nil {
+	if mgr.commandRunner == nil || mgr.liquibase == nil || mgr.now == nil || mgr.idGen == nil || mgr.validateStore == nil {
 		t.Fatalf("expected defaults to be set")
 	}
 }

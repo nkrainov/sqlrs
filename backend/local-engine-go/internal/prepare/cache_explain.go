@@ -107,7 +107,7 @@ func (m *PrepareService) newCacheExplainPlanner() (*PrepareService, string, func
 		DBMS:           m.dbms,
 		StateStoreRoot: tempRoot,
 		Config:         m.config,
-		Psql:           m.psql,
+		CommandRunner:  m.commandRunner,
 		Liquibase:      m.liquibase,
 		Version:        m.version,
 		ValidateStore:  m.validateStore,

@@ -103,13 +103,13 @@ func TestUpdateTaskAllFields(t *testing.T) {
 	outputState := "state-1"
 	cachedTrue := true
 	if err := store.UpdateTask(context.Background(), "job-1", "task-1", TaskUpdate{
-		Status:       &status,
-		StartedAt:    &started,
-		FinishedAt:   &finished,
-		ErrorJSON:    &errorJSON,
-		TaskHash:     &taskHash,
+		Status:        &status,
+		StartedAt:     &started,
+		FinishedAt:    &finished,
+		ErrorJSON:     &errorJSON,
+		TaskHash:      &taskHash,
 		OutputStateID: &outputState,
-		Cached:       &cachedTrue,
+		Cached:        &cachedTrue,
 	}); err != nil {
 		t.Fatalf("UpdateTask: %v", err)
 	}

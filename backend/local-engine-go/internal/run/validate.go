@@ -73,3 +73,47 @@ func hasPgbenchConnectionArgs(args []string) bool {
 	}
 	return false
 }
+
+func hasMongoshConnectionArgs(args []string) bool {
+	for i := 0; i < len(args); i++ {
+		value := strings.TrimSpace(args[i])
+		if value == "" {
+			continue
+		}
+		if value == "--eval" || value == "-e" {
+			i++
+			continue
+		}
+		if isMongoshConnFlag(value) {
+			return true
+		}
+		if strings.HasPrefix(value, "-") {
+			continue
+		}
+		if strings.Contains(value, "://") {
+			return true
+		}
+	}
+	return false
+}
+
+func isMongoshConnFlag(arg string) bool {
+	switch arg {
+	case "--host", "--port", "-u", "-p", "--username", "--password",
+		"--authenticationDatabase", "--authenticationMechanism",
+		"--connectionString", "--config":
+		return true
+	}
+	for _, prefix := range []string{"--host=", "--port=", "--username=", "--password=", "--authenticationDatabase=", "--authenticationMechanism=", "--connectionString="} {
+		if strings.HasPrefix(arg, prefix) {
+			return true
+		}
+	}
+	if strings.HasPrefix(arg, "-u") && len(arg) > 2 {
+		return true
+	}
+	if strings.HasPrefix(arg, "-p") && len(arg) > 2 {
+		return true
+	}
+	return false
+}

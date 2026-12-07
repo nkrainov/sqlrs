@@ -84,7 +84,7 @@ func TestPrepareTestHelpersCoverage(t *testing.T) {
 	}
 
 	psql := &fakePsqlRunner{}
-	if _, err := psql.Run(context.Background(), inst, prepare.PsqlRunRequest{}); err != nil {
+	if _, err := psql.Run(context.Background(), inst, prepare.CommandRunRequest{}); err != nil {
 		t.Fatalf("Psql Run: %v", err)
 	}
 }
