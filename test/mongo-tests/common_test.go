@@ -317,10 +317,22 @@ func cleanupStates(t *testing.T, env []string, dir string, states []stateEntry) 
 	}
 }
 
-const dumpScript = `const out = {};
-for (const n of db.getCollectionNames().sort()) {
-  if (n.indexOf("system.") === 0) continue;
-  out[n] = db.getCollection(n).find({}).sort({ _id: 1 }).toArray();
+const dumpScript = `const out = { collections: {}, indexes: {}, validators: {}, views: {} };
+const infos = db.getCollectionInfos({}).sort(function(a, b) { return a.name < b.name ? -1 : 1; });
+for (const info of infos) {
+  if (info.name.indexOf("system.") === 0) continue;
+  if (info.type === "view") {
+    out.views[info.name] = info.options;
+    continue;
+  }
+  const coll = db.getCollection(info.name);
+  out.collections[info.name] = coll.find({}).sort({ _id: 1 }).toArray();
+  const indexes = coll.getIndexes().map(function(i) { return { key: i.key, name: i.name, unique: i.unique === true }; });
+  indexes.sort(function(a, b) { return a.name < b.name ? -1 : 1; });
+  out.indexes[info.name] = indexes;
+  if (info.options && info.options.validator) {
+    out.validators[info.name] = info.options.validator;
+  }
 }
 print(JSON.stringify(out));
 `
@@ -350,12 +362,44 @@ db.users.insertMany([
   { _id: NumberInt(1), name: "alice", age: NumberInt(30) },
   { _id: NumberInt(2), name: "bob", age: NumberInt(41) }
 ]);
+db.users.createIndex({ name: 1 }, { unique: true });
+db.users.createIndex({ age: 1, name: 1 });
+db.createCollection("orders", {
+  validator: { $jsonSchema: {
+    bsonType: "object",
+    required: ["user_id", "qty"],
+    properties: {
+      user_id: { bsonType: "int" },
+      qty: { bsonType: "int", minimum: 1 }
+    }
+  } }
+});
+db.orders.insertOne({ _id: NumberInt(1), user_id: NumberInt(1), qty: NumberInt(2) });
+db.createView("order_summary", "orders", [
+  { $group: { _id: "$user_id", total_qty: { $sum: "$qty" }, items: { $sum: 1 } } }
+]);
 `
 	seedV2 = `db.createCollection("users");
 db.users.insertMany([
   { _id: NumberInt(1), name: "alice", age: NumberInt(30) },
   { _id: NumberInt(2), name: "bob", age: NumberInt(41) },
   { _id: NumberInt(3), name: "carol", age: NumberInt(25) }
+]);
+db.users.createIndex({ name: 1 }, { unique: true });
+db.users.createIndex({ age: 1, name: 1 });
+db.createCollection("orders", {
+  validator: { $jsonSchema: {
+    bsonType: "object",
+    required: ["user_id", "qty"],
+    properties: {
+      user_id: { bsonType: "int" },
+      qty: { bsonType: "int", minimum: 1 }
+    }
+  } }
+});
+db.orders.insertOne({ _id: NumberInt(1), user_id: NumberInt(1), qty: NumberInt(2) });
+db.createView("order_summary", "orders", [
+  { $group: { _id: "$user_id", total_qty: { $sum: "$qty" }, items: { $sum: 1 } } }
 ]);
 `
 	seedNondeterministic = `db.createCollection("events");

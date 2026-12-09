@@ -19,6 +19,11 @@ func TestReuseHitsCache(t *testing.T) {
 	if len(idsFirst) != 1 {
 		t.Fatalf("expected exactly one recorded state after first prepare, got %v", idsFirst)
 	}
+	instFirst := lsJSON(t, env, workspace, "-i").Instances
+	if len(instFirst) != 1 {
+		t.Fatalf("expected exactly one instance after first prepare, got %d", len(instFirst))
+	}
+	originalID := instFirst[0].InstanceID
 
 	prepareMongo(t, env, workspace, "db/seed.js")
 	lsSecond := lsJSON(t, env, workspace, "-s")
@@ -33,15 +38,24 @@ func TestReuseHitsCache(t *testing.T) {
 		t.Fatalf("state use count did not grow on reuse: first=%d second=%d", useCountFirst, useCountSecond)
 	}
 
-	instFirst := lsJSON(t, env, workspace, "-i").Instances
 	instSecond := lsJSON(t, env, workspace, "-i").Instances
-	if len(instSecond) < 2 {
-		t.Fatalf("expected two instances after repeated prepare, got %d", len(instSecond))
+	firstIDs := make(map[string]struct{}, len(instFirst))
+	for _, inst := range instFirst {
+		firstIDs[inst.InstanceID] = struct{}{}
 	}
-	dumpFirst := dumpData(t, env, workspace, instFirst[0].InstanceID)
-	dumpSecond := dumpData(t, env, workspace, instSecond[len(instSecond)-1].InstanceID)
-	if dumpFirst != dumpSecond {
-		t.Fatalf("reused instance data differs from original:\nfirst: %s\nsecond: %s", dumpFirst, dumpSecond)
+	var newIDs []string
+	for _, inst := range instSecond {
+		if _, seen := firstIDs[inst.InstanceID]; !seen {
+			newIDs = append(newIDs, inst.InstanceID)
+		}
+	}
+	if len(newIDs) != 1 {
+		t.Fatalf("expected exactly one new instance after reuse, got %v", newIDs)
+	}
+	dumpOriginal := dumpData(t, env, workspace, originalID)
+	dumpReused := dumpData(t, env, workspace, newIDs[0])
+	if dumpOriginal != dumpReused {
+		t.Fatalf("reused instance state differs from original:\noriginal: %s\nreused: %s", dumpOriginal, dumpReused)
 	}
 
 	t.Cleanup(func() {
